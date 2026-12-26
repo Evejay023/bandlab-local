@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Mic2,
   Users,
@@ -33,6 +33,13 @@ const icons: Record<StemName, typeof Mic2> = {
   wind_brass: Wind,
   other: SlidersHorizontal,
 }
+
+export const STEM_SHORTCUT_KEYS = [
+  '1', '2', '3', '4', '5',
+  'Q', 'W', 'E', 'R', 'T',
+  'A', 'S', 'D', 'F',
+  'Z', 'X', 'C', 'V',
+] as const
 
 export const allNames: StemName[] = ['vocals', 'vocal_fx', 'drums', 'bass', 'guitar', 'piano', 'other']
 
@@ -79,6 +86,91 @@ export function StemMixer({
   onPreset: (p: Preset) => void
 }) {
   const [presetsOpen, setPresetsOpen] = useState(false)
+  const [heldIndices, setHeldIndices] = useState<number[]>([])
+
+  const controlsRef = useRef(controls)
+  controlsRef.current = controls
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+  const heldSetRef = useRef<Set<number>>(new Set())
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({})
+
+  useEffect(() => {
+    const keyToIndex = new Map<string, number>()
+    STEM_SHORTCUT_KEYS.forEach((k, idx) => keyToIndex.set(k.toLowerCase(), idx))
+
+    const syncHeld = () => setHeldIndices(Array.from(heldSetRef.current))
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, select, textarea, [contenteditable]')) return
+
+      const k = e.key.toLowerCase()
+
+      // While holding any stem key(s), pressing M or S toggles Mute/Solo on held stems
+      if (heldSetRef.current.size > 0 && (k === 'm' || k === 's')) {
+        if (e.repeat) return
+        e.preventDefault()
+        const held = heldSetRef.current
+        const next = controlsRef.current.map((c, idx) => {
+          if (!held.has(idx)) return c
+          return k === 'm' ? { ...c, muted: !c.muted } : { ...c, solo: !c.solo }
+        })
+        onChangeRef.current(next)
+        return
+      }
+
+      const idx = keyToIndex.get(k)
+      if (idx === undefined || idx >= controlsRef.current.length) return
+      if (!heldSetRef.current.has(idx)) {
+        heldSetRef.current.add(idx)
+        syncHeld()
+        const stemName = controlsRef.current[idx]?.name
+        if (stemName) {
+          cardRefs.current[stemName]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        }
+      }
+    }
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const idx = keyToIndex.get(e.key.toLowerCase())
+      if (idx !== undefined && heldSetRef.current.delete(idx)) {
+        syncHeld()
+      }
+    }
+
+    const onBlur = () => {
+      if (heldSetRef.current.size > 0) {
+        heldSetRef.current.clear()
+        syncHeld()
+      }
+    }
+
+    const onWheel = (e: WheelEvent) => {
+      if (heldSetRef.current.size === 0) return
+      e.preventDefault()
+      const delta = e.deltaY < 0 ? 0.05 : -0.05
+      const held = heldSetRef.current
+      const next = controlsRef.current.map((c, idx) => {
+        if (!held.has(idx)) return c
+        const vol = Math.max(0, Math.min(2, Math.round((c.volume + delta) * 100) / 100))
+        return { ...c, volume: vol, muted: vol > 0 ? false : c.muted }
+      })
+      onChangeRef.current(next)
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('wheel', onWheel)
+    }
+  }, [])
 
   function update(name: StemName, patch: Partial<StemControl>) {
     onChange(controls.map(c => (c.name === name ? { ...c, ...patch } : c)))
@@ -103,12 +195,27 @@ export function StemMixer({
       </div>
 
       <div className="channels">
-        {controls.map(c => {
+        {controls.map((c, idx) => {
           const info = stemInfo[c.name]
           const Icon = icons[c.name]
+          const keyLabel = STEM_SHORTCUT_KEYS[idx]
+          const isHeld = heldIndices.includes(idx)
           return (
-            <div className="channel" key={c.name} style={{ '--stem': info.color } as React.CSSProperties}>
+            <div
+              ref={el => { cardRefs.current[c.name] = el }}
+              className={'channel ' + (isHeld ? 'key-held' : '')}
+              key={c.name}
+              style={{ '--stem': info.color } as React.CSSProperties}
+            >
               <div className="channel-top">
+                {keyLabel && (
+                  <kbd
+                    className={'stem-key ' + (isHeld ? 'active' : '')}
+                    title={`Hold [${keyLabel}] + Scroll mouse wheel to adjust ${info.label} volume (press M/S while held to Mute/Solo)`}
+                  >
+                    {keyLabel}
+                  </kbd>
+                )}
                 <span className="stem-icon"><Icon size={15} /></span>
                 <strong>{info.label}</strong>
               </div>

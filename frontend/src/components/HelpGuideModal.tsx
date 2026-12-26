@@ -146,8 +146,9 @@ export function HelpGuideModal({
 
         <div className="shortcuts-bar">
           <span><kbd>Space</kbd> Play / Pause</span>
-          <span><kbd>L</kbd> Toggle A–B Loop</span>
-          <span><kbd>Ctrl</kbd>+<kbd>B</kbd> Hide / Show Sidebar</span>
+          <span><kbd>L</kbd> Loop</span>
+          <span><kbd>Ctrl</kbd>+<kbd>B</kbd> Sidebar</span>
+          <span><kbd>1–5</kbd> <kbd>Q–T</kbd> <kbd>A–F</kbd> <kbd>Z–V</kbd> Hold + Scroll = Live Volume</span>
         </div>
 
         <div className="modal-footer">
