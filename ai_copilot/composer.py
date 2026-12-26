@@ -1,11 +1,14 @@
 """
-BandLab Local — Procedural Music Theory Composer for Production Workshop (:5174).
-Generates real, playable multi-track WorkshopProject JSON (Drums, Bass, Chords, Pad/Lead)
-in any requested key, tempo (BPM), and style (Worship, Hip-Hop/Soul, Lo-Fi, OPM Acoustic, Rock, Funk, Reggae).
+BandLab Local — AI-Directed Procedural Music Theory Composer for Production Workshop (:5174).
+Combines Google Gemma 3 4B (local RTX 4050 creative direction) with real music theory
+(Major, Minor, Diminished/Tritone Horror, Phrygian, Dorian, Jazz 7ths, Cinematic, Trap, Worship,
+Hip-Hop, Lo-Fi, Funk, Rock, OPM) to generate playable multi-track WorkshopProject JSON!
 """
 from __future__ import annotations
 
+import json
 import re
+import urllib.request
 import uuid
 from typing import Any
 
@@ -42,6 +45,20 @@ EMPTY_DRUMS = {
     "crash": [0] * 16,
 }
 
+VALID_INSTRUMENTS = {
+    "acoustic_grand_piano", "bright_acoustic_piano", "electric_piano_1", "electric_piano_2",
+    "clavinet", "harpsichord", "drawbar_organ", "rock_organ", "church_organ",
+    "drum_tr808", "drum_linndrum", "drum_cr78", "drum_acoustic",
+    "electric_bass_finger", "electric_bass_pick", "acoustic_bass", "fretless_bass",
+    "slap_bass_1", "synth_bass_1", "synth_bass_2",
+    "acoustic_guitar_nylon", "acoustic_guitar_steel", "electric_guitar_jazz",
+    "electric_guitar_clean", "electric_guitar_muted", "overdriven_guitar", "distortion_guitar",
+    "string_ensemble_1", "violin", "viola", "cello", "pizzicato_strings", "orchestral_harp", "choir_aahs",
+    "trumpet", "trombone", "french_horn", "brass_section", "tuba",
+    "alto_sax", "tenor_sax", "flute", "clarinet", "oboe",
+    "lead_1_square", "lead_2_sawtooth", "pad_2_warm",
+}
+
 
 def midi_to_name(midi: int) -> str:
     midi = max(24, min(96, midi))
@@ -55,6 +72,12 @@ def build_chord_notes(root_midi: int, quality: str = "maj") -> list[int]:
         return [root_midi, root_midi + 3, root_midi + 7, root_midi + 10]
     if quality == "maj7":
         return [root_midi, root_midi + 4, root_midi + 7, root_midi + 11]
+    if quality == "dim":
+        return [root_midi, root_midi + 3, root_midi + 6, root_midi + 9]
+    if quality == "tritone":
+        return [root_midi, root_midi + 1, root_midi + 6, root_midi + 7]
+    if quality == "cluster":
+        return [root_midi, root_midi + 1, root_midi + 2, root_midi + 6]
     if quality == "sus2":
         return [root_midi, root_midi + 2, root_midi + 7]
     return [root_midi, root_midi + 4, root_midi + 7]
@@ -87,6 +110,8 @@ def _make_track(
     drum_pattern: dict[str, list[int]] | None = None,
     fx_patch: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    if instrument_id not in VALID_INSTRUMENTS:
+        instrument_id = "acoustic_grand_piano"
     drums = {k: list(v) for k, v in EMPTY_DRUMS.items()}
     if drum_pattern:
         for k, v in drum_pattern.items():
@@ -116,7 +141,6 @@ def _gen_progression_notes(
     octave: int = 4,
     rhythm: str = "pad",
 ) -> list[dict[str, Any]]:
-    """Generate 2-bar (32-step) chord notes for a 4-chord progression (8 steps per chord)."""
     notes: list[dict[str, Any]] = []
     base = 12 * (octave + 1) + root_semi
     for idx, (offset, qual) in enumerate(chords):
@@ -124,7 +148,18 @@ def _gen_progression_notes(
         tones = build_chord_notes(base + offset, qual)
         if rhythm == "pad":
             for t in tones:
-                notes.append({"id": f"n-{step}-{t}", "note": midi_to_name(t), "step": step, "durationSteps": 8, "velocity": 0.72})
+                notes.append({"id": f"n-{step}-{t}", "note": midi_to_name(t), "step": step, "durationSteps": 8, "velocity": 0.76})
+        elif rhythm == "horror_pulse":
+            # Creepy pulsing dissonance + sudden dissonant stabs
+            for s in (step, step + 2, step + 4, step + 6, step + 7):
+                vel = 0.92 if s in (step, step + 7) else 0.58
+                for t in tones:
+                    notes.append({"id": f"n-{s}-{t}", "note": midi_to_name(t), "step": s, "durationSteps": 1, "velocity": vel})
+        elif rhythm == "horror_screech":
+            # High-register eerie sustained tritone & chromatic crawl
+            for i, s in enumerate((step, step + 3, step + 6)):
+                t = tones[i % len(tones)] + 12
+                notes.append({"id": f"n-{s}-{t}", "note": midi_to_name(t), "step": s, "durationSteps": 3, "velocity": 0.85})
         elif rhythm == "stabs":
             for hit in (step, step + 3, step + 6):
                 for t in tones:
@@ -136,7 +171,7 @@ def _gen_progression_notes(
         elif rhythm == "arp":
             for s in range(8):
                 t = tones[s % len(tones)] + (12 if s >= 4 and s % 2 == 1 else 0)
-                notes.append({"id": f"n-{step+s}-{t}", "note": midi_to_name(t), "step": step + s, "durationSteps": 2, "velocity": 0.7})
+                notes.append({"id": f"n-{step+s}-{t}", "note": midi_to_name(t), "step": step + s, "durationSteps": 2, "velocity": 0.72})
     return notes
 
 
@@ -146,27 +181,155 @@ def _gen_bass_notes(root_semi: int, chords: list[tuple[int, str]], groove: str =
     for idx, (offset, _) in enumerate(chords):
         step = idx * 8
         r = base + offset
-        if groove == "straight":
+        if groove == "drone":
+            notes.append({"id": f"b-{step}-{r}", "note": midi_to_name(r - 12), "step": step, "durationSteps": 8, "velocity": 0.95})
+            notes.append({"id": f"b-{step+6}-{r+1}", "note": midi_to_name(r - 11), "step": step + 6, "durationSteps": 2, "velocity": 0.88})
+        elif groove == "straight":
             for s in (step, step + 4):
                 notes.append({"id": f"b-{s}-{r}", "note": midi_to_name(r), "step": s, "durationSteps": 4, "velocity": 0.85})
         elif groove == "hiphop":
             for s, d, n in ((step, 3, r), (step + 3, 2, r), (step + 6, 2, r + 7)):
                 notes.append({"id": f"b-{s}-{n}", "note": midi_to_name(n), "step": s, "durationSteps": d, "velocity": 0.88})
+        elif groove == "trap":
+            for s, d, n in ((step, 2, r - 12), (step + 3, 2, r - 12), (step + 6, 1, r - 6), (step + 7, 1, r - 11)):
+                notes.append({"id": f"b-{s}-{n}", "note": midi_to_name(n), "step": s, "durationSteps": d, "velocity": 0.94})
         elif groove == "funk":
             for s, d, n in ((step, 2, r), (step + 2, 1, r + 12), (step + 4, 2, r + 7), (step + 7, 1, r + 10)):
                 notes.append({"id": f"b-{s}-{n}", "note": midi_to_name(n), "step": s, "durationSteps": d, "velocity": 0.86})
     return notes
 
 
+def _ask_gemma_blueprint(prompt: str) -> dict[str, Any] | None:
+    """Ask local Gemma 3 4B to design a custom music blueprint JSON for creative/unusual prompts."""
+    sys_msg = (
+        "You are a DAW music director. Output ONLY valid compact JSON with no markdown fences:\n"
+        '{"name":"short title","bpm":110,"key":"C","scale":"minor|major|horror|dark|cinematic|trap|lofi|worship|funk|rock",'
+        '"lead_inst":"valid_id","pad_inst":"valid_id","bass_inst":"valid_id","drum_kit":"drum_tr808|drum_acoustic|drum_linndrum"}\n'
+        "Valid lead/pad IDs: acoustic_grand_piano, electric_piano_1, church_organ, harpsichord, string_ensemble_1, "
+        "violin, cello, choir_aahs, brass_section, lead_2_sawtooth, pad_2_warm, overdriven_guitar, distortion_guitar, "
+        "acoustic_guitar_steel, electric_guitar_clean, flute.\n"
+        "Valid bass IDs: synth_bass_2, synth_bass_1, electric_bass_finger, slap_bass_1, tuba."
+    )
+    body = json.dumps({
+        "model": "gemma3:4b",
+        "messages": [
+            {"role": "system", "content": sys_msg},
+            {"role": "user", "content": f"Compose a music blueprint for: {prompt}"},
+        ],
+        "stream": False,
+        "options": {"num_ctx": 2048, "temperature": 0.4, "num_predict": 140},
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "http://127.0.0.1:11434/api/chat",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=14) as resp:
+            txt = (json.loads(resp.read().decode("utf-8")).get("message", {}).get("content") or "").strip()
+            m = re.search(r"\{[\s\S]*\}", txt)
+            if m:
+                return json.loads(m.group(0))
+    except Exception:
+        pass
+    return None
+
+
 def compose_workshop_project(prompt: str) -> tuple[dict[str, Any], str]:
-    """Compose a complete, playable WorkshopProject from a Taglish/English prompt."""
+    """Compose a complete, playable WorkshopProject matching the user's exact vibe & genre."""
     p = prompt.lower()
 
+    # 1. HORROR / SCARY / THRILLER / DARK / CREEPY / SUSPENSE / TENSION
+    if any(k in p for k in ("horror", "scary", "creepy", "haunted", "thriller", "suspense", "dark", "intense", "evil", "monster", "ghost", "nightmare", "boss fight", "cinematic")):
+        is_intense = any(k in p for k in ("intense", "chase", "boss", "action", "epic", "battle"))
+        key, bpm = _extract_key_and_bpm(prompt, "C#", 126 if is_intense else 72)
+        semi = NOTE_TO_SEMI[key]
+        # Diminished + Half-step Phrygian + Tritone cluster = instant horror tension!
+        chords = [(0, "tritone"), (1, "dim"), (6, "cluster"), (0, "dim")]
+        drums = {
+            "kick":         [1,0,1,0, 0,0,0,0, 1,0,1,0, 0,0,1,1] if is_intense else [1,0,1,0, 0,0,0,0, 1,0,1,0, 0,0,0,0],  # Heartbeat thump!
+            "tom":          [0,0,0,0, 1,0,0,1, 0,0,0,0, 1,1,1,1] if is_intense else [0,0,0,0, 0,0,0,0, 0,0,0,0, 1,0,0,0],
+            "rim":          [0,0,0,1, 0,0,1,0, 0,0,0,1, 0,1,0,0],
+            "crash":        [1,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1],
+            "snare":        [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,1,0] if is_intense else [0]*16,
+        }
+        style_name = f"AI {'Intense Horror Chase' if is_intense else 'Dark Horror Suspense'} ({key} Dim)"
+        project = {
+            "name": style_name,
+            "bpm": bpm,
+            "bars": 2,
+            "tracks": [
+                _make_track("Heartbeat & War Drums", "drum_tr808", "#e11d48", 0.96, 0, drum_pattern=drums, fx_patch={"reverb": 0.62, "distortion": 0.35}),
+                _make_track("Haunted Church Organ", "church_organ", "#a855f7", 0.85, -0.2, notes=_gen_progression_notes(semi, chords, 3, "horror_pulse"), fx_patch={"reverb": 0.78, "delay": 0.32, "distortion": 0.2}),
+                _make_track("Screeching Horror Strings", "violin", "#f43f5e", 0.78, 0.25, notes=_gen_progression_notes(semi, chords, 5, "horror_screech"), fx_patch={"reverb": 0.82, "chorus": 0.45, "delay": 0.28}),
+                _make_track("Dark Choir & Cello", "choir_aahs", "#6366f1", 0.74, 0.0, notes=_gen_progression_notes(semi, chords, 3, "pad"), fx_patch={"reverb": 0.88, "filterFreq": 3200}),
+                _make_track("Abyss Sub Drone", "synth_bass_2", "#fb7185", 0.95, 0, notes=_gen_bass_notes(semi, chords, "drone"), fx_patch={"distortion": 0.38, "filterFreq": 1600}),
+            ],
+            "masterFx": DEFAULT_MASTER_FX,
+        }
+        return project, f"Composed **{style_name}** at **{bpm} BPM** (Tritone/Diminished Haunted Organ + Screeching Violin + Dark Choir + Heartbeat 808 + Sub Drone)!"
+
+    # 2. WESTERN / COUNTRY / OLD GUITAR / COWBOY / FOLK
+    if any(k in p for k in ("western", "cowboy", "country", "spaghetti", "old guitar", "old gruitar", "wild west", "desert", "folk")):
+        key, bpm = _extract_key_and_bpm(prompt, "E", 96)
+        semi = NOTE_TO_SEMI[key]
+        # Classic Ennio Morricone / Wild West minor-modal progression (Em - G - C - B7/Em)
+        chords = [(0, "min"), (3, "maj"), (8, "maj"), (7, "maj")]
+        drums = {
+            "kick":         [1,0,0,0, 0,0,1,0, 1,0,0,0, 0,0,1,0],
+            "rim":          [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,1],
+            "hihat-closed": [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0],
+            "tom":          [0,0,0,0, 0,0,0,1, 0,0,0,0, 0,0,1,1],
+        }
+        style_name = f"AI Old Western Guitar ({key} Minor)"
+        project = {
+            "name": style_name,
+            "bpm": bpm,
+            "bars": 2,
+            "tracks": [
+                _make_track("Desert Rim & Kick", "drum_cr78", "#f59e0b", 0.82, 0, drum_pattern=drums, fx_patch={"reverb": 0.45}),
+                _make_track("Twangy Old Western Guitar", "electric_guitar_clean", "#fb7185", 0.92, -0.2, notes=_gen_progression_notes(semi, chords, 3, "arp"), fx_patch={"reverb": 0.62, "delay": 0.36, "chorus": 0.25}),
+                _make_track("Dusty Nylon Acoustic", "acoustic_guitar_nylon", "#f472b6", 0.84, 0.2, notes=_gen_progression_notes(semi, chords, 3, "stabs"), fx_patch={"reverb": 0.48}),
+                _make_track("Upright Country Bass", "acoustic_bass", "#14b8a6", 0.9, 0, notes=_gen_bass_notes(semi, chords, "straight"), fx_patch={"reverb": 0.15}),
+            ],
+            "masterFx": DEFAULT_MASTER_FX,
+        }
+        return project, f"Composed **{style_name}** at **{bpm} BPM** (Twangy Old Western Guitar + Dusty Nylon Acoustic + Upright Bass + Desert Rim Kit)!"
+
+    # 3. TRAP / EDM / PHONK / DRILL / CLUB
+    if any(k in p for k in ("trap", "edm", "phonk", "drill", "club", "techno", "house", "synthwave", "cyberpunk")):
+        key, bpm = _extract_key_and_bpm(prompt, "F#", 140)
+        semi = NOTE_TO_SEMI[key]
+        chords = [(0, "min"), (8, "maj"), (10, "maj"), (7, "min")]
+        drums = {
+            "kick":         [1,0,0,0, 0,0,0,1, 0,0,1,0, 0,0,0,0],
+            "snare":        [0,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0],
+            "clap":         [0,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0],
+            "hihat-closed": [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1],
+            "hihat-open":   [0,0,0,0, 0,0,1,0, 0,0,0,0, 0,0,1,0],
+        }
+        style_name = f"AI Dark Trap / EDM ({key} Minor)"
+        project = {
+            "name": style_name,
+            "bpm": bpm,
+            "bars": 2,
+            "tracks": [
+                _make_track("TR-808 Trap Kit", "drum_tr808", "#f97316", 0.95, 0, drum_pattern=drums, fx_patch={"reverb": 0.14}),
+                _make_track("Supersaw Lead", "lead_2_sawtooth", "#d946ef", 0.82, -0.1, notes=_gen_progression_notes(semi, chords, 4, "arp"), fx_patch={"reverb": 0.4, "delay": 0.3, "distortion": 0.15}),
+                _make_track("Dark Pad", "pad_2_warm", "#818cf8", 0.65, 0.15, notes=_gen_progression_notes(semi, chords, 4, "pad"), fx_patch={"reverb": 0.55}),
+                _make_track("808 Sub Bass", "synth_bass_2", "#6ee7b7", 0.96, 0, notes=_gen_bass_notes(semi, chords, "trap"), fx_patch={"distortion": 0.25}),
+            ],
+            "masterFx": DEFAULT_MASTER_FX,
+        }
+        return project, f"Composed **{style_name}** at **{bpm} BPM** (808 Trap Kit + Supersaw Arp + Dark Pad + Heavy 808 Sub)!"
+
+    # 3. WORSHIP / PRAISE / SOAKING
     if any(k in p for k in ("worship", "soaking", "praise", "church", "hillsong", "bethel", "elevation")):
         is_upbeat = any(k in p for k in ("upbeat", "praise", "fast", "opener", "planetshakers"))
         key, bpm = _extract_key_and_bpm(prompt, "G", 128 if is_upbeat else 74)
         semi = NOTE_TO_SEMI[key]
-        chords = [(0, "maj"), (7, "maj"), (9, "min7"), (5, "maj7")]  # I - V - vi - IV
+        chords = [(0, "maj"), (7, "maj"), (9, "min7"), (5, "maj7")]
         drums = {
             "kick":         [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,1,0] if is_upbeat else [1,0,0,0, 0,0,1,0, 1,0,0,0, 0,0,0,0],
             "snare":        [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0] if is_upbeat else [0,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0],
@@ -189,6 +352,7 @@ def compose_workshop_project(prompt: str) -> tuple[dict[str, Any], str]:
         }
         return project, f"Composed **{style_name}** at **{bpm} BPM** (I–V–vi–IV in {key} Major: Drums + Grand Piano + Warm Pad + Bass)!"
 
+    # 4. HIP-HOP / SOUL / R&B
     if any(k in p for k in ("hiphop", "hip-hop", "hip hop", "where is the love", "boom bap", "rap", "soul", "rnb", "r&b")):
         key, bpm = _extract_key_and_bpm(prompt, "F", 94)
         semi = NOTE_TO_SEMI[key]
@@ -214,33 +378,70 @@ def compose_workshop_project(prompt: str) -> tuple[dict[str, Any], str]:
         }
         return project, f"Composed **{style_name}** at **{bpm} BPM** (Boom-Bap 808 + Soul Rhodes + Strings + Deep Bass)!"
 
-    if any(k in p for k in ("lofi", "lo-fi", "chill", "jazz", "neo soul", "study")):
-        key, bpm = _extract_key_and_bpm(prompt, "C", 80)
+    # 5. LO-FI / CHILL / JAZZ / SAD BALLAD
+    if any(k in p for k in ("lofi", "lo-fi", "chill", "jazz", "neo soul", "study", "sad", "ballad", "melancholy")):
+        is_sad = any(k in p for k in ("sad", "ballad", "melancholy", "cry", "heartbreak"))
+        key, bpm = _extract_key_and_bpm(prompt, "A" if is_sad else "C", 72 if is_sad else 80)
         semi = NOTE_TO_SEMI[key]
-        chords = [(2, "min7"), (7, "maj7"), (0, "maj7"), (9, "min7")]  # ii7 - V - Imaj7 - vi7
+        chords = [(0, "min7"), (8, "maj7"), (3, "maj7"), (10, "maj")] if is_sad else [(2, "min7"), (7, "maj7"), (0, "maj7"), (9, "min7")]
         drums = {
             "kick":         [1,0,0,0, 0,0,0,0, 0,0,1,0, 0,0,0,0],
             "snare":        [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
             "hihat-closed": [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0],
         }
-        style_name = f"AI Lo-Fi Chill ({key} Major)"
+        style_name = f"AI {'Sad Piano Ballad' if is_sad else 'Lo-Fi Chill'} ({key} {'Minor' if is_sad else 'Major'})"
         project = {
             "name": style_name,
             "bpm": bpm,
             "bars": 2,
             "tracks": [
-                _make_track("Lo-Fi Vintage Kit", "drum_linndrum", "#fb923c", 0.82, 0, drum_pattern=drums, fx_patch={"filterFreq": 6500, "reverb": 0.22}),
-                _make_track("Dusty Rhodes", "electric_piano_1", "#818cf8", 0.86, -0.1, notes=_gen_progression_notes(semi, chords, 4, "pad"), fx_patch={"filterFreq": 5200, "reverb": 0.4, "chorus": 0.35}),
-                _make_track("Chill Acoustic Arp", "acoustic_guitar_nylon", "#ed83a7", 0.72, 0.2, notes=_gen_progression_notes(semi, chords, 4, "arp"), fx_patch={"reverb": 0.35, "delay": 0.25}),
-                _make_track("Warm Bass", "electric_bass_finger", "#56c9b3", 0.86, 0, notes=_gen_bass_notes(semi, chords, "hiphop"), fx_patch={"filterFreq": 3000}),
+                _make_track("Soft Vintage Kit", "drum_linndrum", "#fb923c", 0.78, 0, drum_pattern=drums, fx_patch={"filterFreq": 6500, "reverb": 0.28}),
+                _make_track("Emotional Piano" if is_sad else "Dusty Rhodes", "acoustic_grand_piano" if is_sad else "electric_piano_1", "#818cf8", 0.88, -0.1, notes=_gen_progression_notes(semi, chords, 4, "worship" if is_sad else "pad"), fx_patch={"reverb": 0.52, "chorus": 0.25}),
+                _make_track("Sad Cello" if is_sad else "Chill Acoustic Arp", "cello" if is_sad else "acoustic_guitar_nylon", "#c084fc", 0.74, 0.2, notes=_gen_progression_notes(semi, chords, 3 if is_sad else 4, "pad" if is_sad else "arp"), fx_patch={"reverb": 0.55}),
+                _make_track("Warm Bass", "electric_bass_finger", "#56c9b3", 0.84, 0, notes=_gen_bass_notes(semi, chords, "straight" if is_sad else "hiphop"), fx_patch={"filterFreq": 3000}),
             ],
             "masterFx": DEFAULT_MASTER_FX,
         }
-        return project, f"Composed **{style_name}** at **{bpm} BPM** (ii7–V–Imaj7–vi7 Lo-Fi Kit + Dusty Rhodes + Arp + Bass)!"
+        return project, f"Composed **{style_name}** at **{bpm} BPM**!"
 
-    # Default: OPM Acoustic / Pop Rock / Funk Groove
+    # 6. CUSTOM CREATIVE REQUEST -> Ask Gemma 3 4B for dynamic instrument & scale blueprint!
+    bp = _ask_gemma_blueprint(prompt)
+    if bp:
+        key, bpm = _extract_key_and_bpm(prompt, str(bp.get("key", "D")).upper() if str(bp.get("key", "")).upper() in NOTE_TO_SEMI else "D", int(bp.get("bpm", 105)))
+        bpm = max(55, min(190, bpm))
+        semi = NOTE_TO_SEMI[key]
+        scale = str(bp.get("scale", "minor")).lower()
+        chords = (
+            [(0, "tritone"), (1, "dim"), (6, "cluster"), (0, "dim")] if scale in ("horror", "dark")
+            else ([(0, "min"), (8, "maj"), (3, "maj"), (10, "maj")] if scale in ("minor", "cinematic", "trap") else [(0, "maj"), (7, "maj"), (9, "min"), (5, "maj")])
+        )
+        drums = {
+            "kick":         [1,0,0,0, 0,0,1,0, 1,0,1,0, 0,0,0,0],
+            "snare":        [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+            "hihat-closed": [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0],
+        }
+        title = str(bp.get("name") or f"AI Custom Track ({key})")[:48]
+        lead_id = str(bp.get("lead_inst", "acoustic_grand_piano"))
+        pad_id = str(bp.get("pad_inst", "string_ensemble_1"))
+        bass_id = str(bp.get("bass_inst", "electric_bass_finger"))
+        kit_id = str(bp.get("drum_kit", "drum_acoustic"))
+        project = {
+            "name": title,
+            "bpm": bpm,
+            "bars": 2,
+            "tracks": [
+                _make_track("AI Drum Kit", kit_id, "#f97316", 0.88, 0, drum_pattern=drums),
+                _make_track("AI Lead", lead_id, "#a98bff", 0.85, -0.12, notes=_gen_progression_notes(semi, chords, 4, "arp"), fx_patch={"reverb": 0.35, "delay": 0.18}),
+                _make_track("AI Harmony Pad", pad_id, "#60d4ac", 0.72, 0.15, notes=_gen_progression_notes(semi, chords, 4, "pad"), fx_patch={"reverb": 0.5}),
+                _make_track("AI Bass", bass_id, "#f6c453", 0.9, 0, notes=_gen_bass_notes(semi, chords, "straight")),
+            ],
+            "masterFx": DEFAULT_MASTER_FX,
+        }
+        return project, f"Gemma 3 4B composed **{title}** at **{bpm} BPM** ({lead_id} + {pad_id} + {bass_id} + {kit_id})!"
+
+    # 7. Fallback: Funk / Pop Rock / OPM Acoustic
     is_funk = any(k in p for k in ("funk", "groove", "disco", "bruno"))
-    is_rock = any(k in p for k in ("rock", "pop", "band", "punk"))
+    is_rock = any(k in p for k in ("rock", "pop", "band", "punk", "metal"))
     key, bpm = _extract_key_and_bpm(prompt, "D", 112 if is_funk else (124 if is_rock else 98))
     semi = NOTE_TO_SEMI[key]
     chords = [(0, "maj"), (7, "maj"), (9, "min"), (5, "maj")]

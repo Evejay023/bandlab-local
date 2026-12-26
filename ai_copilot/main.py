@@ -437,12 +437,35 @@ async def handle_command(req: CommandRequest):
     p_low = prompt.lower()
     intent, confidence, ranked = _predict_intent(prompt)
 
-    # Route conversational questions, greetings, or low-confidence prompts to local Qwen 2.5 3B LLM!
+    # Direct high-precision DAW / Mixer / Composer / Player action guards so short Taglish/English commands NEVER misfire to chat!
+    has_stem_word = any(any(kw in p_low for kw in kws) for kws in STEM_KEYWORDS.values()) or any(w in p_low for w in ("all", "lahat"))
+    forced_action = False
+
+    if not p_low.endswith("?"):
+        if re.search(r"\b(gawan\s+mo|gawa\s+ka|gumawa|produce|compose|generate|create\s+(?:a|an|me)|make\s+(?:a|an|me))\b", p_low) and intent not in ("workshop_add_instrument", "workshop_set_bpm", "workshop_fx"):
+            intent, confidence, forced_action = "workshop_generate_track", 0.96, True
+        elif has_stem_word and re.search(r"\b(only|lang|lng|solo|isolate|focus)\b", p_low):
+            intent, confidence, forced_action = "studio_solo", 0.97, True
+        elif has_stem_word and re.search(r"\b(unmute|ibalik|buksan|restore|bring\s+back)\b", p_low):
+            intent, confidence, forced_action = "studio_unmute", 0.97, True
+        elif has_stem_word and re.search(r"\b(mute|alisin|tanggalin|walang|no\s+|silence|off\s+mo|patayin)\b", p_low):
+            intent, confidence, forced_action = "studio_mute", 0.97, True
+        elif has_stem_word and (re.search(r"\b(lakasan|hinaan|bawasan|taasan|ibaba|boost|louder|lower|volume)\b", p_low) or re.search(r"\b\d{1,3}\s*%", p_low)):
+            intent, confidence, forced_action = "studio_volume", 0.96, True
+        elif re.search(r"\b(karaoke|minus\s+one|drumless|acapella|full\s+mix|reset\s+mixer)\b", p_low):
+            intent, confidence, forced_action = "studio_preset", 0.97, True
+        elif re.search(r"\b(download\s+all|download\s+mo|i\s*download)\b", p_low):
+            intent, confidence, forced_action = "downloader_queue", 0.96, True
+
+    # Route conversational questions, greetings, or low-confidence prompts to local Gemma 3 4B LLM!
     looks_like_question = (
-        intent == "general_chat"
-        or confidence < 0.78
-        or (prompt.endswith("?") and confidence < 0.90)
-        or len(prompt.split()) <= 2 and p_low in ("hi", "hi?", "hello", "hey", "yo", "kamusta", "kumusta", "sino ka", "thanks", "salamat")
+        not forced_action
+        and (
+            intent == "general_chat"
+            or confidence < 0.78
+            or (prompt.endswith("?") and confidence < 0.90)
+            or (len(prompt.split()) <= 2 and p_low in ("hi", "hi?", "hello", "hey", "yo", "kamusta", "kumusta", "sino ka", "thanks", "salamat"))
+        )
     )
     if looks_like_question:
         server_hist = [{"role": m["role"], "content": m["content"]} for m in _load_chat_history()[-10:] if m.get("role") in ("user", "assistant")]
@@ -524,7 +547,7 @@ async def handle_command(req: CommandRequest):
 
     elif intent == "workshop_generate_track":
         target_app = "workshop"
-        project, desc = compose_workshop_project(prompt)
+        project, desc = await asyncio.to_thread(compose_workshop_project, prompt)
         payload = {"project": project, "autoplay": True}
         reply = desc
 
