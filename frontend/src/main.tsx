@@ -284,6 +284,64 @@ function App() {
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key)
   })
 
+  // BandLab Cross-App AI Copilot Bridge (Practice Studio :5173)
+  useEffect(() => {
+    const matchStems = (requested: string[], name: string) => {
+      if (requested.includes('all')) return true
+      const n = name.toLowerCase()
+      return requested.some(r => {
+        if (r === 'vocals') return n === 'vocals' || n === 'backing_vocals' || n === 'vocal_fx'
+        if (r === 'lead_vocals') return n === 'vocals'
+        if (r === 'drums') return ['drums', 'kick', 'snare', 'hihat', 'toms', 'ride', 'crash'].includes(n)
+        if (r === 'wind') return n === 'wind_brass'
+        return n === r
+      })
+    }
+    ;(window as unknown as Record<string, unknown>).BANDLAB_APP_BRIDGE = {
+      app: 'studio',
+      execute(cmd: { action: string; payload?: Record<string, unknown> }) {
+        const p = cmd.payload || {}
+        const reqStems = Array.isArray(p.stems) ? (p.stems as string[]) : []
+        if (cmd.action === 'studio_mute') {
+          const next = controls.map(c => (matchStems(reqStems, c.name) ? { ...c, muted: true, solo: false } : c))
+          mix(next)
+        } else if (cmd.action === 'studio_unmute') {
+          const next = controls.map(c => (matchStems(reqStems, c.name) ? { ...c, muted: false } : c))
+          mix(next)
+        } else if (cmd.action === 'studio_solo') {
+          const next = controls.map(c => ({ ...c, solo: matchStems(reqStems, c.name), muted: false }))
+          mix(next)
+        } else if (cmd.action === 'studio_volume') {
+          const next = controls.map(c => {
+            if (!matchStems(reqStems, c.name)) return c
+            const vol = typeof p.volume === 'number'
+              ? p.volume
+              : Math.max(0, Math.min(2, c.volume + (typeof p.delta === 'number' ? p.delta : 0)))
+            return { ...c, volume: vol, muted: false }
+          })
+          mix(next)
+        } else if (cmd.action === 'studio_preset') {
+          const map: Record<string, Preset> = {
+            karaoke: 'No Vocals (Instrumental)',
+            no_drums: 'No Drums',
+            no_guitar: 'No Guitar',
+            no_piano: 'No Piano',
+            only_lead: 'Lead Only (Dry)',
+            only_vocal_fx: 'Vocal FX Only',
+            rhythm_section: 'Drums + Bass Only',
+            full_mix: 'Full Mix',
+          }
+          applyPreset(map[String(p.preset || 'full_mix')] || 'Full Mix')
+        } else if (cmd.action === 'studio_playback') {
+          if (p.cmd === 'pause') { engine.current?.pause(); setPlaying(false) }
+          else if (p.cmd === 'loop') { toggleLoop() }
+          else if (p.cmd === 'rewind') { void engine.current?.seek(region[0]) }
+          else if (ready) { void togglePlay() }
+        }
+      },
+    }
+  })
+
   const deleteSession = useCallback(async (e: React.MouseEvent, jobId: string) => {
     e.stopPropagation()
     try {

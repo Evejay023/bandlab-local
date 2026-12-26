@@ -1956,8 +1956,24 @@
     }
 
     async function runLiveCatalogSearch(rawQuery, limit = 30) {
-      const q = (rawQuery || '').trim();
+      let q = (rawQuery || '').trim();
       if (!q) { exitLiveSearch(); return; }
+      // AI Semantic Search Enhancement & Typo Auto-Correction (:5177)
+      let aiHint = '';
+      try {
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 850);
+        const enhRes = await fetch('http://localhost:5177/api/ai/enhance-search?' + new URLSearchParams({ q }), { signal: ctrl.signal });
+        clearTimeout(tid);
+        if (enhRes.ok) {
+          const enh = await enhRes.json();
+          if (enh.enhanced_query && enh.enhanced_query.toLowerCase() !== q.toLowerCase()) {
+            aiHint = ` ✨ AI corrected "${q}" -> "${enh.enhanced_query}"`;
+            q = enh.enhanced_query;
+            $('artistSearchInput').value = q;
+          }
+        }
+      } catch { /* AI brain optional */ }
       addRecentSearch(q, 'YouTube Search');
       liveSearchState = { query: q, limit, results: [] };
       $('chartsSplit').style.display = 'none';
@@ -1966,7 +1982,7 @@
       $('chartPlatformTabs').style.display = 'none';
       $('chartFilterTabs').style.display = 'none';
       $('chartsHeading').textContent = `YouTube Catalog: ${q}`;
-      $('liveSearchMeta').textContent = `Searching YouTube for "${q}" (up to ${limit} tracks)…`;
+      $('liveSearchMeta').textContent = `Searching YouTube for "${q}" (up to ${limit} tracks)…${aiHint}`;
       $('liveSearchList').innerHTML = '<div class="empty">Searching YouTube catalog…</div>';
       $('artistSearchBtn').disabled = true;
       try {
@@ -1975,6 +1991,7 @@
         if (!res.ok) throw new Error(data.detail || 'Search failed');
         liveSearchState.results = Array.isArray(data) ? data : [];
         renderLiveSearchResults();
+        if (aiHint) $('liveSearchMeta').textContent += aiHint;
       } catch (e) {
         $('liveSearchList').innerHTML = `<div class="empty">${e.message}</div>`;
       } finally {
@@ -2105,6 +2122,30 @@
     })();
 
     void loadCharts();
+
+    // BandLab Cross-App AI Copilot Bridge (Auto-Player :5176)
+    window.BANDLAB_APP_BRIDGE = {
+      app: 'player',
+      async execute(cmd) {
+        const p = cmd.payload || {};
+        if (cmd.action === 'player_search_play' && p.query) {
+          $('artistSearchInput').value = p.query;
+          await runLiveCatalogSearch(p.query, 30);
+        } else if (cmd.action === 'player_ai_dj') {
+          if (p.cmd === 'toggle_autodj') $('autoDjToggle').click();
+          else if (p.mood) { $('djMoodInput').value = p.mood; await runAiDj(p.mood, 5, false); }
+        } else if (cmd.action === 'player_control') {
+          if (p.cmd === 'next') $('nextBtn').click();
+          else if (p.cmd === 'prev') $('prevBtn').click();
+          else if (p.cmd === 'shuffle') $('shuffleBtn').click();
+          else if (p.cmd === 'clear') $('clearQueueBtn').click();
+          else $('toggleBtn').click();
+        } else if (cmd.action === 'downloader_queue') {
+          $('dlAllBtn').click();
+        }
+      },
+    };
   </script>
+  <script src="http://localhost:5177/copilot.js" defer></script>
 </body>
 </html>

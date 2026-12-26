@@ -1,0 +1,12 @@
+{
+  "status": "trained",
+  "device": "NVIDIA GeForce RTX 4050 Laptop GPU",
+  "cuda_used": true,
+  "epochs": 35,
+  "num_samples": 1768,
+  "user_taught_samples": 0,
+  "num_intents": 16,
+  "val_accuracy_pct": 100.0,
+  "elapsed_sec": 6.39,
+  "model_size_kb": 3636.6
+}

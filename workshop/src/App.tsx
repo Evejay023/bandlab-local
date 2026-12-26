@@ -91,6 +91,45 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
   }, [startStop, browser])
+
+  // BandLab Cross-App AI Copilot Bridge (Production Workshop :5174)
+  useEffect(() => {
+    ;(window as unknown as Record<string, unknown>).BANDLAB_APP_BRIDGE = {
+      app: 'workshop',
+      async execute(cmd: { action: string; payload?: Record<string, unknown> }) {
+        const p = cmd.payload || {}
+        if (cmd.action === 'workshop_generate_track' && p.project) {
+          try {
+            const valid = validateProject(p.project)
+            replaceProject(valid)
+            setMessage(`✨ AI Composed: ${valid.name} (${valid.bpm} BPM)`)
+            if (p.autoplay) {
+              setTimeout(() => { void startStop() }, 250)
+            }
+          } catch (err) {
+            setMessage(err instanceof Error ? err.message : 'AI project validation failed')
+          }
+        } else if (cmd.action === 'workshop_add_instrument' && typeof p.instrumentId === 'string') {
+          const created = createBlankTrack(p.instrumentId)
+          setProject(cur => ({ ...cur, tracks: [...cur.tracks, created] }))
+          setSelected(created.id)
+          setMessage(`✨ AI Added Track: ${created.name}`)
+        } else if (cmd.action === 'workshop_set_bpm' && typeof p.bpm === 'number') {
+          const nextBpm = Math.max(50, Math.min(200, Math.round(p.bpm)))
+          setProject(cur => ({ ...cur, bpm: nextBpm }))
+          workshopEngine.setBpm(nextBpm)
+          setMessage(`✨ AI Set Tempo: ${nextBpm} BPM`)
+        } else if (cmd.action === 'workshop_fx' && selectedTrack) {
+          updateTrack(selectedTrack.id, { fx: { ...selectedTrack.fx, ...(p as Partial<WorkshopTrack['fx']>) } })
+          setMessage(`✨ AI Updated FX on ${selectedTrack.name}`)
+        } else if (cmd.action === 'workshop_playback') {
+          if (p.cmd === 'metronome') setMetronome(m => !m)
+          else if (p.cmd === 'stop') { workshopEngine.stop(); setPlaying(false) }
+          else if (p.cmd === 'play' && !workshopEngine.isPlaying) { void startStop() }
+        }
+      },
+    }
+  })
   function updateTrack(id: string, patch: Partial<WorkshopTrack>) {
     setProject(p => ({ ...p, tracks: p.tracks.map(t => t.id === id ? { ...t, ...patch } : t) }))
   }

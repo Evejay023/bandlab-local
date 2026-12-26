@@ -1,0 +1,271 @@
+/**
+ * BandLab Local — Universal Cross-App AI Copilot Widget (Served from :5177/copilot.js)
+ * Works seamlessly across Practice Studio (:5173), Production Workshop (:5174),
+ * Media Downloader (:5175), and Auto-Player (:5176).
+ */
+(function () {
+  if (window.__BANDLAB_COPILOT_LOADED__) return;
+  window.__BANDLAB_COPILOT_LOADED__ = true;
+
+  const AI_BASE = 'http://localhost:5177';
+  const port = String(window.location.port || '');
+  const CURRENT_APP =
+    port === '5173' ? 'studio' :
+    port === '5174' ? 'workshop' :
+    port === '5175' ? 'downloader' : 'player';
+
+  const style = document.createElement('style');
+  style.textContent = `
+    .bl-ai-fab {
+      position: fixed; right: 18px; bottom: 18px; z-index: 9500;
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 10px 15px; border-radius: 999px; border: 1px solid #6b53a6;
+      background: linear-gradient(135deg, #2b2144, #1b172b); color: #e9dfff;
+      font: 700 12.5px/1 Inter, "Segoe UI", sans-serif; cursor: pointer;
+      box-shadow: 0 10px 28px rgba(0,0,0,.55), 0 0 22px rgba(169,139,255,.28);
+      transition: transform .15s, box-shadow .15s;
+    }
+    .bl-ai-fab:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(0,0,0,.65), 0 0 28px rgba(169,139,255,.45); }
+    .bl-ai-drawer {
+      position: fixed; right: 18px; bottom: 68px; z-index: 9501;
+      width: min(390px, calc(100vw - 24px)); height: min(520px, calc(100vh - 96px));
+      background: #141720; border: 1px solid #353b4d; border-radius: 16px;
+      box-shadow: 0 22px 60px rgba(0,0,0,.75); display: none; flex-direction: column;
+      overflow: hidden; font-family: Inter, "Segoe UI", sans-serif; color: #eceef4;
+    }
+    .bl-ai-drawer.open { display: flex; }
+    .bl-ai-head {
+      padding: 12px 14px; background: #191d28; border-bottom: 1px solid #2a2f3e;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .bl-ai-head strong { font-size: 13.5px; display: block; color: #f3f0ff; }
+    .bl-ai-head small { font-size: 10px; color: #959eb3; display: block; }
+    .bl-ai-tabs { display: flex; gap: 4px; padding: 8px 12px 0; background: #141720; }
+    .bl-ai-tab {
+      flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid #2b3040; background: #1a1e29;
+      color: #9ba3b8; font-size: 11px; font-weight: 650; cursor: pointer;
+    }
+    .bl-ai-tab.active { border-color: #a98bff; background: #29223a; color: #d6c5ff; }
+    .bl-ai-chat { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .bl-msg { padding: 9px 11px; border-radius: 11px; font-size: 12px; line-height: 1.45; max-width: 92%; white-space: pre-wrap; }
+    .bl-msg.user { align-self: flex-end; background: #332752; border: 1px solid #59448d; color: #f3ecff; }
+    .bl-msg.ai { align-self: flex-start; background: #1b202c; border: 1px solid #2c3345; color: #e2e6f0; }
+    .bl-msg-meta { margin-top: 5px; font-size: 10px; color: #9ca4b8; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .bl-msg-link {
+      display: inline-block; padding: 3px 8px; border-radius: 6px; background: #2d2444;
+      border: 1px solid #6b53a6; color: #d7c7ff; text-decoration: none; font-weight: 650; font-size: 10.5px;
+    }
+    .bl-ai-chips { display: flex; gap: 5px; flex-wrap: wrap; padding: 0 12px 8px; }
+    .bl-chip {
+      padding: 4px 8px; border-radius: 14px; border: 1px solid #2f3546; background: #181c26;
+      color: #b7bfd2; font-size: 10.5px; cursor: pointer;
+    }
+    .bl-chip:hover { border-color: #a98bff; color: #dfd2ff; }
+    .bl-ai-form { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid #282d3b; background: #171b24; }
+    .bl-ai-form input {
+      flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px;
+      border: 1px solid #353c4f; background: #10131a; color: #eef0f6; font-size: 12px; outline: none;
+    }
+    .bl-ai-form input:focus { border-color: #a98bff; }
+    .bl-ai-send {
+      height: 34px; padding: 0 13px; border-radius: 8px; border: 0;
+      background: #a98bff; color: #191224; font-weight: 750; font-size: 12px; cursor: pointer;
+    }
+    .bl-train-pane { display: none; flex: 1; overflow-y: auto; padding: 12px; flex-direction: column; gap: 10px; font-size: 12px; }
+    .bl-train-pane.active { display: flex; }
+    .bl-train-box { background: #191d28; border: 1px solid #2b3142; border-radius: 10px; padding: 10px; }
+    .bl-train-box label { display: block; font-size: 10.5px; color: #9ca3b5; font-weight: 700; margin-bottom: 4px; text-transform: uppercase; }
+    .bl-train-box input, .bl-train-box select {
+      width: 100%; height: 32px; border-radius: 7px; border: 1px solid #343b4e; background: #11141c;
+      color: #eef0f6; padding: 0 8px; font-size: 12px; margin-bottom: 8px;
+    }
+  `;
+  document.head.appendChild(style);
+
+  const fab = document.createElement('button');
+  fab.className = 'bl-ai-fab';
+  fab.innerHTML = '<span>✨</span><span>BandLab AI</span>';
+  document.body.appendChild(fab);
+
+  const drawer = document.createElement('div');
+  drawer.className = 'bl-ai-drawer';
+  const quickChips =
+    CURRENT_APP === 'studio'
+      ? ['i mute yung vocals', 'solo drums', 'karaoke mode', 'lakasan yung bass']
+      : CURRENT_APP === 'workshop'
+      ? ['gawa ka ng worship song sa G major 74 bpm', 'gawa ka ng hiphop beat parang where is the love', 'gawa ka ng lofi chill beat', 'dagdag ka ng piano']
+      : ['hanap ka ng kanta ni bruno marz', 'gawa ka ng worship song sa G major', 'i mute yung vocals', 'download mo lahat ng nasa queue'];
+
+  drawer.innerHTML = `
+    <div class="bl-ai-head">
+      <div>
+        <strong>✨ BandLab Neural AI Copilot</strong>
+        <small id="blAiSub">RTX 4050 Trained · Cross-App (${CURRENT_APP.toUpperCase()})</small>
+      </div>
+      <button id="blAiClose" style="border:1px solid #343a4d;background:#222736;color:#cbd2e2;border-radius:7px;padding:4px 8px;cursor:pointer;font-size:11px">✕</button>
+    </div>
+    <div class="bl-ai-tabs">
+      <button class="bl-ai-tab active" data-bl-tab="chat">💬 Command AI</button>
+      <button class="bl-ai-tab" data-bl-tab="train">🧠 Train on RTX 4050</button>
+    </div>
+    <div id="blChatPane" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <div id="blAiChat" class="bl-ai-chat">
+        <div class="bl-msg ai">Kumusta! Ako ang local-trained **BandLab AI** mo (RTX 4050 GPU). Utusan mo lang ako sa Taglish o English — kaya kong mag-mute/solo ng stems, gumawa ng kanta/beat sa Workshop, mag-search ng songs, o mag-download!</div>
+      </div>
+      <div class="bl-ai-chips">
+        ${quickChips.map(c => `<button class="bl-chip" data-bl-chip="${c.replace(/"/g, '&quot;')}">${c}</button>`).join('')}
+      </div>
+      <form id="blAiForm" class="bl-ai-form">
+        <input id="blAiInput" type="text" placeholder="Utos sa AI (hal. i mute vocals, gawa worship beat)…" autocomplete="off" />
+        <button class="bl-ai-send" type="submit">Send</button>
+      </form>
+    </div>
+    <div id="blTrainPane" class="bl-train-pane">
+      <div class="bl-train-box" id="blModelStats">Loading GPU model stats…</div>
+      <div class="bl-train-box">
+        <label>Turuan si BandLab AI ng bagong Taglish/English utos:</label>
+        <input id="blTeachText" type="text" placeholder="hal. patayin mo yung boses sa practice" />
+        <label>Target Action / Intent:</label>
+        <select id="blTeachIntent"></select>
+        <button id="blTeachBtn" class="bl-ai-send" style="width:100%">⚡ Teach & Retrain on RTX 4050</button>
+        <div id="blTeachMsg" style="margin-top:7px;font-size:11px;color:#6ee7b7"></div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(drawer);
+
+  const chatEl = drawer.querySelector('#blAiChat');
+  const inputEl = drawer.querySelector('#blAiInput');
+
+  function addMsg(role, text, metaHtml = '') {
+    const div = document.createElement('div');
+    div.className = `bl-msg ${role}`;
+    div.innerHTML = text.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') + (metaHtml ? `<div class="bl-msg-meta">${metaHtml}</div>` : '');
+    chatEl.appendChild(div);
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  async function executeLocalBridge(cmd) {
+    if (cmd.action === 'navigate_app' && cmd.payload?.url) {
+      window.open(cmd.payload.url, '_blank');
+      return true;
+    }
+    if (window.BANDLAB_APP_BRIDGE && typeof window.BANDLAB_APP_BRIDGE.execute === 'function') {
+      try {
+        await window.BANDLAB_APP_BRIDGE.execute(cmd);
+        return true;
+      } catch (e) {
+        console.warn('[BandLab AI Bridge]', e);
+      }
+    }
+    return false;
+  }
+
+  async function sendPrompt(text) {
+    const prompt = (text || '').trim();
+    if (!prompt) return;
+    addMsg('user', prompt);
+    inputEl.value = '';
+    try {
+      const res = await fetch(`${AI_BASE}/api/ai/command`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, current_app: CURRENT_APP }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'AI error');
+      let meta = `<span>🧠 ${data.intent} (${Math.round((data.confidence || 0) * 100)}%)</span>`;
+      if (data.cross_app && data.target_url) {
+        meta += `<a class="bl-msg-link" href="${data.target_url}" target="_blank">Open ${data.target_app.toUpperCase()} ↗</a>`;
+      } else {
+        await executeLocalBridge(data);
+      }
+      addMsg('ai', data.reply || 'Done!', meta);
+    } catch (e) {
+      addMsg('ai', 'Hindi ma-reach ang BandLab AI Brain (:5177). Siguraduhing naka-run ang start_ai.bat o start.bat!');
+    }
+  }
+
+  fab.addEventListener('click', () => {
+    drawer.classList.toggle('open');
+    if (drawer.classList.contains('open')) inputEl.focus();
+  });
+  drawer.querySelector('#blAiClose').addEventListener('click', () => drawer.classList.remove('open'));
+  drawer.querySelector('#blAiForm').addEventListener('submit', e => { e.preventDefault(); void sendPrompt(inputEl.value); });
+  drawer.querySelectorAll('[data-bl-chip]').forEach(btn => {
+    btn.addEventListener('click', () => void sendPrompt(btn.dataset.blChip));
+  });
+
+  async function loadStats() {
+    try {
+      const res = await fetch(`${AI_BASE}/api/ai/status`);
+      const data = await res.json();
+      const r = data.report || {};
+      drawer.querySelector('#blAiSub').textContent = `${r.device || 'GPU'} · ${r.val_accuracy_pct || 0}% Acc · ${r.num_samples || 0} samples`;
+      drawer.querySelector('#blModelStats').innerHTML = `
+        <b>PyTorch Model:</b> BandLabNeuralBrain<br>
+        <b>GPU Device:</b> ${r.device || 'RTX 4050'}<br>
+        <b>Validation Accuracy:</b> <span style="color:#6ee7b7"><b>${r.val_accuracy_pct || 0}%</b></span><br>
+        <b>Training Samples:</b> ${r.num_samples || 0} (${r.user_taught_samples || 0} user-taught)<br>
+        <b>Model Size:</b> ${r.model_size_kb || 0} KB · Trained in ${r.elapsed_sec || 0}s
+      `;
+      const sel = drawer.querySelector('#blTeachIntent');
+      if (!sel.options.length && Array.isArray(data.intents)) {
+        sel.innerHTML = data.intents.map(i => `<option value="${i}">${i}</option>`).join('');
+      }
+    } catch {
+      drawer.querySelector('#blModelStats').textContent = 'AI Brain (:5177) offline — run start_ai.bat or start.bat.';
+    }
+  }
+
+  drawer.querySelectorAll('.bl-ai-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      drawer.querySelectorAll('.bl-ai-tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      const isTrain = tab.dataset.blTab === 'train';
+      drawer.querySelector('#blChatPane').style.display = isTrain ? 'none' : 'flex';
+      drawer.querySelector('#blTrainPane').classList.toggle('active', isTrain);
+      if (isTrain) void loadStats();
+    });
+  });
+
+  drawer.querySelector('#blTeachBtn').addEventListener('click', async () => {
+    const text = drawer.querySelector('#blTeachText').value.trim();
+    const intent = drawer.querySelector('#blTeachIntent').value;
+    const msg = drawer.querySelector('#blTeachMsg');
+    if (!text) return;
+    msg.textContent = 'Training on RTX 4050 GPU…';
+    try {
+      const res = await fetch(`${AI_BASE}/api/ai/teach`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, intent }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Retrain failed');
+      drawer.querySelector('#blTeachText').value = '';
+      msg.textContent = `✅ Retrained in ${data.report.elapsed_sec}s! New Val Accuracy: ${data.report.val_accuracy_pct}%`;
+      void loadStats();
+    } catch (e) {
+      msg.textContent = '❌ ' + e.message;
+    }
+  });
+
+  // Poll Cross-App Command Bus so commands sent from ANOTHER BandLab tab execute automatically!
+  setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const res = await fetch(`${AI_BASE}/api/ai/bus/${CURRENT_APP}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.actions) && data.actions.length) {
+        for (const act of data.actions) {
+          await executeLocalBridge(act);
+          addMsg('ai', `⚡ Executed cross-app command: **${act.prompt}**`);
+        }
+      }
+    } catch { /* ignore when AI server offline */ }
+  }, 2200);
+
+  void loadStats();
+})();
