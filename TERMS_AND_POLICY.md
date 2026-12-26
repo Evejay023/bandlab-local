@@ -1,7 +1,7 @@
 # Terms of Use, Acceptable Use Policy & Legal Notice
 
 **Effective Date:** December 26, 2026  
-**Copyright Holder / Author:** Evejay Madamay  
+**Copyright Holder / Author:** Evejay Campo  
 **Project:** BandLab Local — AI Stem Practice Studio, Production Workshop & Media Downloader
 
 By accessing, cloning, running, or interacting with this repository or any part of its codebase ("the Software"), you agree to be bound by these Terms of Use and Policy. If you do not agree, you must immediately stop using and delete all copies of the Software.
