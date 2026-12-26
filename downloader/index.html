@@ -23,41 +23,64 @@
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
-    body { display: flex; flex-direction: column; overflow: hidden; }
+    body { display: flex; flex-direction: row; overflow: hidden; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #2e3340; border-radius: 6px; }
 
-    .topbar {
-      flex: none;
-      height: 58px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 22px;
-      background: #14171d;
-      border-bottom: 1px solid var(--border);
+    /* Collapsible Navigation Sidebar */
+    .sidebar {
+      flex: none; width: 215px; height: 100vh; background: #14171d; border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; padding: 12px 10px; gap: 10px; z-index: 55;
+      transition: width .18s ease, padding .18s ease, transform .2s ease;
     }
-    .brand { display: flex; align-items: center; gap: 11px; }
+    .sidebar.collapsed { width: 52px; padding: 12px 7px; align-items: center; }
+    .sidebar-top { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--border); width: 100%; }
+    .sidebar.collapsed .sidebar-top { flex-direction: column; gap: 8px; }
+    .brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+    .sidebar.collapsed .brand { flex: none; }
     .brand-icon {
-      width: 34px; height: 34px; border-radius: 10px;
+      width: 32px; height: 32px; border-radius: 9px;
       background: var(--accent); color: #191224;
-      display: grid; place-items: center; font-weight: 900; font-size: 16px;
+      display: grid; place-items: center; font-weight: 900; font-size: 15px; flex: none;
       box-shadow: 0 0 22px #a98bff38;
     }
-    .brand strong { font-size: 16px; letter-spacing: -.5px; display: block; line-height: 1.1; }
+    .brand-copy { min-width: 0; overflow: hidden; }
+    .sidebar.collapsed .brand-copy, .sidebar.collapsed .side-label, .sidebar.collapsed .nav-label, .sidebar.collapsed .side-foot { display: none; }
+    .brand strong { font-size: 15px; letter-spacing: -.5px; display: block; line-height: 1.1; white-space: nowrap; }
     .brand em { font-style: normal; color: var(--accent); }
-    .brand small { font-size: 9px; letter-spacing: 1.5px; color: var(--muted); font-weight: 700; }
+    .brand small { font-size: 8px; letter-spacing: 1.2px; color: var(--muted); font-weight: 700; display: block; margin-top: 2px; white-space: nowrap; }
 
-    .nav-links { display: flex; gap: 8px; align-items: center; }
-    .nav-btn {
-      padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--panel-2); color: #c7ccd9; font-size: 12.5px; font-weight: 600;
-      text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
-      cursor: pointer; transition: .15s;
+    .side-toggle {
+      width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--panel-2); color: #b5bccb; cursor: pointer; display: grid; place-items: center; flex: none;
+      font-size: 12px; transition: .13s;
     }
+    .side-toggle:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+
+    .side-label { font-size: 9px; font-weight: 700; letter-spacing: 1.4px; color: #798090; padding: 2px 6px 0; }
+    .nav-links { display: flex; flex-direction: column; gap: 5px; width: 100%; }
+    .nav-btn {
+      padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--panel-2); color: #c7ccd9; font-size: 12px; font-weight: 600;
+      text-decoration: none; display: flex; align-items: center; gap: 9px; white-space: nowrap;
+      cursor: pointer; transition: .15s; width: 100%;
+    }
+    .sidebar.collapsed .nav-btn { justify-content: center; padding: 8px 0; width: 36px; height: 36px; margin: 0 auto; }
     .nav-btn:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
-    .nav-btn.director-btn { border-color: #6b5323; background: #292214; color: #fcd34d; }
+    .nav-btn.active { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+    .nav-ico { font-size: 14px; flex: none; width: 18px; text-align: center; }
+    .nav-btn.director-btn { border-color: #6b5323; background: #292214; color: #fcd34d; margin-top: 4px; }
     .nav-btn.director-btn.unlocked { border-color: #f59e0b; background: #3b2d12; color: #fde68a; box-shadow: 0 0 18px #f59e0b33; }
+    .side-foot { margin-top: auto; font-size: 10px; color: var(--muted); padding: 8px 6px 0; border-top: 1px solid var(--border); }
+
+    .mobile-menu-btn {
+      display: none; position: fixed; top: 10px; left: 10px; z-index: 50;
+      width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--accent-border);
+      background: rgba(20, 23, 29, 0.92); backdrop-filter: blur(8px); color: var(--accent-text);
+      cursor: pointer; font-size: 15px; box-shadow: 0 6px 18px #00000070;
+    }
+    .side-backdrop { display: none; position: fixed; inset: 0; background: #05060aa6; z-index: 52; }
+    .side-backdrop.show { display: block; }
 
     body.director-active {
       --accent: #fbbf24;
@@ -177,18 +200,26 @@
     .empty { color: var(--muted); font-size: 12.5px; text-align: center; padding: 36px 12px; border: 1px dashed #2d3240; border-radius: 10px; }
 
     @media (max-width: 980px) {
-      html, body { height: auto; min-height: 100%; overflow-y: auto; overflow-x: hidden; }
-      .topbar { height: auto; min-height: 54px; padding: 8px 12px; gap: 8px; flex-wrap: wrap; }
-      .nav-links { flex-wrap: wrap; gap: 5px; }
-      .nav-btn { padding: 6px 9px; font-size: 11.5px; }
+      html, body { height: auto; min-height: 100%; overflow-y: auto; overflow-x: hidden; display: block; }
+      .mobile-menu-btn { display: grid; place-items: center; }
+      .sidebar {
+        position: fixed; left: 0; top: 0; bottom: 0; width: 225px !important;
+        padding: 12px 10px !important; align-items: stretch !important;
+        transform: translateX(-105%); box-shadow: 0 0 40px #000000b5;
+      }
+      .sidebar.mobile-open { transform: translateX(0); }
+      .sidebar.collapsed .brand-copy, .sidebar.collapsed .side-label, .sidebar.collapsed .nav-label, .sidebar.collapsed .side-foot { display: block; }
+      .sidebar.collapsed .sidebar-top { flex-direction: row; }
+      .sidebar.collapsed .nav-btn { justify-content: flex-start; padding: 8px 10px; width: 100%; height: auto; margin: 0; }
       .workspace {
         grid-template-columns: 1fr; flex: none; height: auto;
-        overflow: visible; padding: 12px 12px 24px; gap: 12px;
+        overflow: visible; padding: 12px 12px 24px 52px; gap: 12px;
       }
       .col { overflow: visible; flex: none; }
       .queue-list { max-height: 420px; overflow-y: auto; }
     }
     @media (max-width: 560px) {
+      .workspace { padding: 52px 10px 24px; }
       .url-row { flex-wrap: wrap; }
       .url-input { flex: 1 1 100%; }
       .url-row .btn { flex: 1; }
@@ -198,21 +229,39 @@
   </style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-icon">⬇</div>
-      <div>
-        <strong>BandLab <em>Local</em></strong>
-        <small>ZERO-ADS MEDIA DOWNLOADER</small>
+  <button id="mobileMenuBtn" class="mobile-menu-btn" title="Open Suite Navigation">☰</button>
+  <div id="sideBackdrop" class="side-backdrop"></div>
+  <aside id="appSidebar" class="sidebar collapsed">
+    <div class="sidebar-top">
+      <div class="brand">
+        <div class="brand-icon" title="BandLab Local">⬇</div>
+        <div class="brand-copy">
+          <strong>BandLab <em>Local</em></strong>
+          <small>MEDIA DOWNLOADER</small>
+        </div>
       </div>
+      <button id="sideToggleBtn" class="side-toggle" title="Expand / Collapse Sidebar (Ctrl+B)">»</button>
     </div>
+    <div class="side-label">SUITE APPS</div>
     <nav class="nav-links">
-      <button id="directorBtn" class="nav-btn director-btn" style="display:none">Director Mode 🔐</button>
-      <a class="nav-btn" href="http://localhost:5173">Practice Studio ↗</a>
-      <a class="nav-btn" href="http://localhost:5174">Production Workshop ↗</a>
-      <a class="nav-btn" href="http://localhost:5176">Auto-Player ↗</a>
+      <a class="nav-btn active" href="http://localhost:5175" title="Media Downloader">
+        <span class="nav-ico">⬇</span><span class="nav-label">Downloader</span>
+      </a>
+      <a class="nav-btn" href="http://localhost:5173" title="Practice Studio">
+        <span class="nav-ico">🎚</span><span class="nav-label">Practice Studio</span>
+      </a>
+      <a class="nav-btn" href="http://localhost:5174" title="Production Workshop">
+        <span class="nav-ico">🎹</span><span class="nav-label">Workshop</span>
+      </a>
+      <a class="nav-btn" href="http://localhost:5176" title="Auto-Player & AI DJ">
+        <span class="nav-ico">▶</span><span class="nav-label">Auto-Player</span>
+      </a>
+      <button id="directorBtn" class="nav-btn director-btn" style="display:none" title="Director Mode">
+        <span class="nav-ico">🔐</span><span class="nav-label">Director Mode</span>
+      </button>
     </nav>
-  </header>
+    <div class="side-foot">Tip: Press <b>Ctrl+B</b> to toggle sidebar</div>
+  </aside>
 
   <main class="workspace">
     <div class="col">
@@ -362,6 +411,40 @@
   </div>
 
   <script>
+    (function initSidebar() {
+      const sb = document.getElementById('appSidebar');
+      const toggle = document.getElementById('sideToggleBtn');
+      const mobileBtn = document.getElementById('mobileMenuBtn');
+      const backdrop = document.getElementById('sideBackdrop');
+      if (!sb || !toggle) return;
+      if (localStorage.getItem('bandlab_dl_sb') === 'open') { sb.classList.remove('collapsed'); toggle.textContent = '«'; }
+      const closeMobile = () => { sb.classList.remove('mobile-open'); backdrop.classList.remove('show'); };
+      toggle.addEventListener('click', () => {
+        if (window.innerWidth <= 980) { closeMobile(); return; }
+        const collapsed = sb.classList.toggle('collapsed');
+        toggle.textContent = collapsed ? '»' : '«';
+        localStorage.setItem('bandlab_dl_sb', collapsed ? 'collapsed' : 'open');
+      });
+      mobileBtn.addEventListener('click', () => {
+        const open = sb.classList.toggle('mobile-open');
+        backdrop.classList.toggle('show', open);
+      });
+      backdrop.addEventListener('click', closeMobile);
+      window.addEventListener('keydown', e => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+          e.preventDefault();
+          if (window.innerWidth <= 980) {
+            const open = sb.classList.toggle('mobile-open');
+            backdrop.classList.toggle('show', open);
+          } else {
+            const collapsed = sb.classList.toggle('collapsed');
+            toggle.textContent = collapsed ? '»' : '«';
+            localStorage.setItem('bandlab_dl_sb', collapsed ? 'collapsed' : 'open');
+          }
+        }
+      });
+    })();
+
     const state = {
       media_type: 'audio',
       audio_format: 'mp3',
