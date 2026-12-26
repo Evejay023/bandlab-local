@@ -6,9 +6,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -77,6 +78,35 @@ class AiDjRequest(BaseModel):
 class OcrResponse(BaseModel):
     raw_lines: list[str]
     songs: list[str]
+
+
+class ChartSong(BaseModel):
+    rank: int
+    title: str
+    artist: str
+    thumbnail: str = ""
+    video_id: Optional[str] = None
+    query: str
+
+
+class ChartArtist(BaseModel):
+    rank: int
+    name: str
+    thumbnail: str = ""
+    tag: str = ""
+
+
+class ChartsResponse(BaseModel):
+    platform: str
+    region: str
+    period: str
+    source_note: str
+    songs: list[ChartSong] = Field(default_factory=list)
+    artists: list[ChartArtist] = Field(default_factory=list)
+
+
+_charts_cache: dict[str, tuple[float, ChartsResponse]] = {}
+CHARTS_CACHE_TTL = 900  # 15 minutes
 
 
 MOOD_PLAYLIST_HINTS: dict[str, list[str]] = {
@@ -411,12 +441,17 @@ async def ai_dj_suggest(req: AiDjRequest) -> list[TrackResult]:
     if req.mood.strip():
         search_q = f"{req.mood.strip()} song music"
     elif req.seed_tracks:
-        seed = clean_song_query(req.seed_tracks[-1])
-        search_q = f"songs like {seed} music"
+        raw_seed = req.seed_tracks[-1]
+        # Strip "| Channel", "(Official ...)", "[Lyric ...]" so YouTube search always finds rich matches
+        cleaned_seed = re.sub(r"[\|\(\[].*$", "", raw_seed).strip()
+        cleaned_seed = clean_song_query(cleaned_seed) or clean_song_query(raw_seed)
+        search_q = f"{cleaned_seed} mix playlist songs"
     else:
         search_q = "acoustic worship band practice songs"
 
-    results = await asyncio.to_thread(_search_many_sync, search_q, min(12, req.count + 4))
+    results = await asyncio.to_thread(_search_many_sync, search_q, min(12, req.count + 5))
+    if not results:
+        results = await asyncio.to_thread(_search_many_sync, "popular worship acoustic songs", min(10, req.count + 3))
     deduped: list[TrackResult] = []
     seen_ids = set()
     for r in results:
@@ -429,6 +464,143 @@ async def ai_dj_suggest(req: AiDjRequest) -> list[TrackResult]:
         if len(deduped) >= req.count:
             break
     return deduped
+
+
+def _http_get_json(url: str) -> dict:
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 BandLabLocal/1.0"})
+    with urllib.request.urlopen(req, timeout=12) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _fetch_charts_sync(platform: str, region: str, period: str) -> ChartsResponse:
+    is_local = region == "ph"
+    region_label = "Philippines OPM" if is_local else "Global"
+    period_label = "this week" if period == "week" else "this month"
+
+    songs: list[ChartSong] = []
+    artists: list[ChartArtist] = []
+    seen_artists: set[str] = set()
+    source_note = ""
+
+    # 1. Apple Music Official Public RSS Charts (live PH & Global!)
+    if platform == "apple":
+        cc = "ph" if is_local else "us"
+        try:
+            data = _http_get_json(
+                f"https://rss.applemarketingtools.com/api/v2/{cc}/music/most-played/15/songs.json"
+            )
+            results = data.get("feed", {}).get("results", [])
+            for idx, item in enumerate(results[:12], start=1):
+                title = item.get("name", "")
+                artist = item.get("artistName", "")
+                art = item.get("artworkUrl100", "")
+                songs.append(
+                    ChartSong(
+                        rank=idx,
+                        title=title,
+                        artist=artist,
+                        thumbnail=art,
+                        query=f"{title} {artist}",
+                    )
+                )
+                if artist and artist.lower() not in seen_artists and len(artists) < 10:
+                    seen_artists.add(artist.lower())
+                    artists.append(ChartArtist(rank=len(artists) + 1, name=artist, thumbnail=art, tag="Local PH" if is_local else "Global"))
+            source_note = f"Live Apple Music {'Philippines' if is_local else 'Global'} Chart"
+        except Exception:
+            pass
+
+    # 2. Deezer Official Public Charts API
+    elif platform == "deezer":
+        try:
+            data = _http_get_json("https://api.deezer.com/chart/0")
+            for idx, item in enumerate(data.get("tracks", {}).get("data", [])[:12], start=1):
+                title = item.get("title", "")
+                artist = item.get("artist", {}).get("name", "")
+                art = item.get("album", {}).get("cover_medium", "")
+                songs.append(
+                    ChartSong(rank=idx, title=title, artist=artist, thumbnail=art, query=f"{title} {artist}")
+                )
+            for idx, a in enumerate(data.get("artists", {}).get("data", [])[:10], start=1):
+                artists.append(
+                    ChartArtist(rank=idx, name=a.get("name", ""), thumbnail=a.get("picture_medium", ""), tag="Deezer Top")
+                )
+            source_note = "Live Deezer Global Chart"
+        except Exception:
+            pass
+
+    # 3. YouTube, YouTube Music, Spotify (or fallback if Apple/Deezer unreachable) -> Live YouTube Chart Search
+    if not songs:
+        plat_name = {
+            "youtube": "YouTube",
+            "ytmusic": "YouTube Music",
+            "spotify": "Spotify Top 50",
+            "apple": "Apple Music",
+            "deezer": "Deezer",
+        }.get(platform, "Top Songs")
+
+        query = f"{plat_name} top songs {region_label} {period_label} official"
+        yt_hits = _search_many_sync(query, 10)
+        for idx, tr in enumerate(yt_hits, start=1):
+            artist = tr.channel or (region_label if is_local else "Global")
+            songs.append(
+                ChartSong(
+                    rank=idx,
+                    title=tr.title,
+                    artist=artist,
+                    thumbnail=tr.thumbnail,
+                    video_id=tr.video_id,
+                    query=tr.title,
+                )
+            )
+            if artist and artist.lower() not in seen_artists and len(artists) < 8:
+                seen_artists.add(artist.lower())
+                artists.append(
+                    ChartArtist(
+                        rank=len(artists) + 1,
+                        name=artist,
+                        thumbnail=tr.thumbnail,
+                        tag="Local PH" if is_local else "Foreign",
+                    )
+                )
+        source_note = f"{plat_name} · {'Local (PH)' if is_local else 'Foreign (Global)'} · {period_label.title()}"
+
+    # Ensure rich Local & Foreign Top Artists list even if search channels were compilations
+    if len(artists) < 6:
+        curated_artists = (
+            ["SB19", "BINI", "Ben&Ben", "Cup of Joe", "Arthur Nery", "TJ Monterde", "Moira Dela Torre", "Maki"]
+            if is_local
+            else ["Bruno Mars", "Lady Gaga", "Sabrina Carpenter", "Billie Eilish", "The Weeknd", "Taylor Swift", "SZA", "Coldplay"]
+        )
+        for name in curated_artists:
+            if name.lower() not in seen_artists and len(artists) < 8:
+                seen_artists.add(name.lower())
+                artists.append(ChartArtist(rank=len(artists) + 1, name=name, tag="Local PH" if is_local else "Foreign"))
+
+    return ChartsResponse(
+        platform=platform,
+        region=region,
+        period=period,
+        source_note=source_note,
+        songs=songs,
+        artists=artists,
+    )
+
+
+@app.get("/api/charts", response_model=ChartsResponse)
+async def get_charts(
+    platform: Literal["youtube", "ytmusic", "spotify", "apple", "deezer"] = "youtube",
+    region: Literal["ph", "global"] = "ph",
+    period: Literal["week", "month"] = "week",
+) -> ChartsResponse:
+    cache_key = f"{platform}:{region}:{period}"
+    now = time.time()
+    cached = _charts_cache.get(cache_key)
+    if cached and (now - cached[0]) < CHARTS_CACHE_TTL:
+        return cached[1]
+    res = await asyncio.to_thread(_fetch_charts_sync, platform, region, period)
+    _charts_cache[cache_key] = (now, res)
+    return res
 
 
 @app.get("/api/setlists", response_model=list[SavedSetlist])

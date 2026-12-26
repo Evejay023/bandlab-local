@@ -116,15 +116,47 @@
       display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, .85fr);
       gap: 12px; flex: 1; min-height: 0; overflow: hidden;
     }
-    .video-card { display: flex; flex-direction: column; min-height: 0; }
+    .video-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+    .center-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
     .yt-wrap {
-      width: 100%; aspect-ratio: 16 / 9; max-height: 360px;
+      width: 100%; aspect-ratio: 16 / 9; max-height: 295px;
       border-radius: 10px; overflow: hidden; background: #0a0c10; border: 1px solid #282d39;
+      flex: none;
     }
     #ytPlayer { width: 100%; height: 100%; }
-    .now-meta { margin-top: 10px; }
-    .now-meta strong { display: block; font-size: 14.5px; line-height: 1.3; }
-    .now-meta small { color: var(--muted); font-size: 11.5px; }
+    .now-meta { margin-top: 8px; }
+    .now-meta strong { display: block; font-size: 14px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .now-meta small { color: var(--muted); font-size: 11px; }
+
+    /* Charts & Top Artists Dashboard below Player */
+    .charts-card { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .charts-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .charts-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .chart-tab {
+      padding: 4px 8px; border-radius: 7px; border: 1px solid #2e3341; background: #13161d;
+      color: #aeb5c5; font-size: 11px; font-weight: 650; cursor: pointer;
+    }
+    .chart-tab.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+    .charts-split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(175px, .65fr); gap: 10px; flex: 1; min-height: 0; overflow: hidden; }
+    .charts-list { overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 2px; min-height: 0; }
+    .chart-row {
+      display: flex; align-items: center; gap: 8px; padding: 5px 7px; border-radius: 8px;
+      background: #13161d; border: 1px solid #252a35; font-size: 11.5px;
+    }
+    .chart-row:hover { border-color: #3e4558; background: #191d27; }
+    .chart-rank { width: 18px; text-align: center; font: 11px Consolas, monospace; font-weight: 800; color: var(--accent-text); flex: none; }
+    .chart-row img { width: 32px; height: 32px; border-radius: 5px; object-fit: cover; background: #0c0e13; flex: none; }
+    .chart-meta { flex: 1; min-width: 0; }
+    .chart-meta strong { display: block; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chart-meta small { display: block; font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .artist-pill {
+      display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 8px;
+      background: #13161d; border: 1px solid #252a35; color: #dbe0ec; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; text-align: left; width: 100%;
+    }
+    .artist-pill:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+    .artist-pill span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .artist-tag { font-size: 9px; padding: 1px 5px; border-radius: 4px; background: #222733; color: #9aa2b4; flex: none; }
 
     .controls { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
     .queue-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -307,22 +339,55 @@
     </div>
 
     <div class="player-stage">
-      <section class="card video-card">
-        <div class="kicker">04 / OFFICIAL YOUTUBE AUTO-PLAYER</div>
-        <h2>Now Playing</h2>
-        <div class="yt-wrap"><div id="ytPlayer"></div></div>
-        <div class="now-meta">
-          <strong id="nowTitle">Ready — drop a setlist screenshot or pick an AI DJ mood!</strong>
-          <small id="nowChannel">Plays automatically track-by-track using your browser's YouTube session (zero ads with YT Premium).</small>
-        </div>
-        <div class="controls">
-          <button id="prevBtn" class="btn">⏮ Prev</button>
-          <button id="toggleBtn" class="btn primary" style="flex:0 1 130px">⏯ Play / Pause</button>
-          <button id="nextBtn" class="btn">Next ⏭</button>
-          <button id="shuffleBtn" class="btn">🔀 Shuffle</button>
-          <button id="repeatBtn" class="btn active">🔁 Repeat All</button>
-        </div>
-      </section>
+      <div class="center-col">
+        <section class="card video-card">
+          <div class="kicker">04 / OFFICIAL YOUTUBE AUTO-PLAYER</div>
+          <h2>Now Playing</h2>
+          <div class="yt-wrap"><div id="ytPlayer"></div></div>
+          <div class="now-meta">
+            <strong id="nowTitle">Ready — drop a setlist screenshot or pick a chart song!</strong>
+            <small id="nowChannel">Plays automatically track-by-track using your browser's YouTube session (zero ads with YT Premium).</small>
+          </div>
+          <div class="controls">
+            <button id="prevBtn" class="btn sm">⏮ Prev</button>
+            <button id="toggleBtn" class="btn sm primary" style="flex:0 1 115px">⏯ Play / Pause</button>
+            <button id="nextBtn" class="btn sm">Next ⏭</button>
+            <button id="shuffleBtn" class="btn sm">🔀 Shuffle</button>
+            <button id="repeatBtn" class="btn sm active">🔁 Repeat All</button>
+          </div>
+        </section>
+
+        <!-- 06: Live Charts & Top Artists (Fills bottom space!) -->
+        <section class="card charts-card">
+          <div class="charts-bar">
+            <div>
+              <div class="kicker">06 / TOP CHARTS & ARTISTS</div>
+              <h2 id="chartsHeading" style="margin:0;font-size:14px">Top Songs & Artists</h2>
+            </div>
+            <div class="charts-tabs" id="chartPlatformTabs">
+              <button class="chart-tab active" data-plat="apple">Apple Music</button>
+              <button class="chart-tab" data-plat="youtube">YouTube</button>
+              <button class="chart-tab" data-plat="ytmusic">YT Music</button>
+              <button class="chart-tab" data-plat="spotify">Spotify</button>
+              <button class="chart-tab" data-plat="deezer">Deezer</button>
+            </div>
+            <div class="charts-tabs">
+              <button class="chart-tab active" data-reg="ph">🇵🇭 Local</button>
+              <button class="chart-tab" data-reg="global">🌍 Foreign</button>
+              <button class="chart-tab active" data-per="week">Week</button>
+              <button class="chart-tab" data-per="month">Month</button>
+            </div>
+          </div>
+          <div class="charts-split">
+            <div id="chartSongsList" class="charts-list">
+              <div class="empty">Loading live charts…</div>
+            </div>
+            <div id="chartArtistsList" class="charts-list">
+              <div class="empty">Loading top artists…</div>
+            </div>
+          </div>
+        </section>
+      </div>
 
       <section class="card queue-card">
         <div class="queue-head">
@@ -937,6 +1002,145 @@
     });
 
     loadSetlists();
+
+    // --- Live Charts & Top Artists Dashboard ---
+    const chartState = { platform: 'apple', region: 'ph', period: 'week', songs: [], artists: [] };
+
+    async function loadCharts() {
+      $('chartSongsList').innerHTML = '<div class="empty">Loading live charts…</div>';
+      $('chartArtistsList').innerHTML = '<div class="empty">Loading top artists…</div>';
+      try {
+        const qs = new URLSearchParams({
+          platform: chartState.platform,
+          region: chartState.region,
+          period: chartState.period,
+        });
+        const res = await fetch('/api/charts?' + qs.toString());
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not load charts');
+        chartState.songs = data.songs || [];
+        chartState.artists = data.artists || [];
+        $('chartsHeading').textContent = data.source_note || 'Top Songs & Artists';
+
+        $('chartSongsList').innerHTML = !chartState.songs.length
+          ? '<div class="empty">No songs returned.</div>'
+          : chartState.songs.map((s, idx) => `
+              <div class="chart-row">
+                <span class="chart-rank">${s.rank}</span>
+                ${s.thumbnail ? `<img src="${s.thumbnail}" alt="" />` : ''}
+                <div class="chart-meta">
+                  <strong title="${s.title}">${s.title}</strong>
+                  <small>${s.artist}</small>
+                </div>
+                <button class="btn sm active" data-chart-play="${idx}" title="Play now">▶</button>
+                <button class="btn sm" data-chart-add="${idx}" title="Add to queue">+</button>
+              </div>
+            `).join('');
+
+        $('chartArtistsList').innerHTML = !chartState.artists.length
+          ? '<div class="empty">No artists returned.</div>'
+          : chartState.artists.map(a => `
+              <button class="artist-pill" data-chart-artist="${a.name}" title="Load top songs by ${a.name}">
+                <span class="chart-rank">${a.rank}</span>
+                <span>${a.name}</span>
+                <em class="artist-tag">${a.tag}</em>
+              </button>
+            `).join('');
+      } catch (e) {
+        $('chartSongsList').innerHTML = `<div class="empty">${e.message}</div>`;
+        $('chartArtistsList').innerHTML = '';
+      }
+    }
+
+    document.querySelectorAll('.chart-tab[data-plat]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.chart-tab[data-plat]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        chartState.platform = btn.dataset.plat;
+        void loadCharts();
+      });
+    });
+    document.querySelectorAll('.chart-tab[data-reg]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.chart-tab[data-reg]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        chartState.region = btn.dataset.reg;
+        void loadCharts();
+      });
+    });
+    document.querySelectorAll('.chart-tab[data-per]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.chart-tab[data-per]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        chartState.period = btn.dataset.per;
+        void loadCharts();
+      });
+    });
+
+    async function queueChartSong(song, playImmediately) {
+      if (song.video_id) {
+        const track = {
+          query: song.query,
+          cleaned_query: song.query,
+          video_id: song.video_id,
+          title: song.title,
+          channel: song.artist,
+          thumbnail: song.thumbnail,
+          url: `https://www.youtube.com/watch?v=${song.video_id}`,
+        };
+        if (playImmediately) {
+          queue = [track, ...queue.filter(t => t.video_id !== track.video_id)];
+          playAt(0);
+        } else {
+          if (!queue.some(t => t.video_id === track.video_id)) queue.push(track);
+          if (currentIndex === -1) playAt(0);
+          else renderQueue();
+        }
+        return;
+      }
+      setMsg(`Finding "${song.title}" on YouTube…`);
+      const res = await fetch('/api/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ queries: [song.query] }),
+      });
+      const tracks = await res.json();
+      const t = tracks?.[0];
+      if (!t?.video_id) { setMsg('Could not find track on YouTube.', true); return; }
+      if (playImmediately) {
+        queue = [t, ...queue.filter(x => x.video_id !== t.video_id)];
+        playAt(0);
+      } else {
+        if (!queue.some(x => x.video_id === t.video_id)) queue.push(t);
+        if (currentIndex === -1) playAt(0);
+        else renderQueue();
+      }
+      setMsg(`Loaded "${t.title}"!`);
+    }
+
+    $('chartSongsList').addEventListener('click', e => {
+      const pBtn = e.target.closest('button[data-chart-play]');
+      if (pBtn) {
+        const song = chartState.songs[Number(pBtn.dataset.chartPlay)];
+        if (song) void queueChartSong(song, true);
+        return;
+      }
+      const aBtn = e.target.closest('button[data-chart-add]');
+      if (aBtn) {
+        const song = chartState.songs[Number(aBtn.dataset.chartAdd)];
+        if (song) void queueChartSong(song, false);
+      }
+    });
+
+    $('chartArtistsList').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-chart-artist]');
+      if (!btn) return;
+      const artist = btn.dataset.chartArtist;
+      $('djMoodInput').value = `${artist} top songs`;
+      void runAiDj(`${artist} top songs`, 5, false);
+    });
+
+    void loadCharts();
   </script>
 </body>
 </html>
