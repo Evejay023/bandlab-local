@@ -35,6 +35,13 @@ _ocr_engine = None
 
 class ResolveRequest(BaseModel):
     queries: list[str] = Field(min_length=1, max_length=35)
+    candidates_per_song: int = Field(ge=1, le=5, default=4)
+
+
+class CandidateGroup(BaseModel):
+    query: str
+    cleaned_query: str
+    candidates: list[TrackResult] = Field(default_factory=list)
 
 
 class TrackResult(BaseModel):
@@ -343,6 +350,34 @@ async def resolve_songs(req: ResolveRequest) -> list[TrackResult]:
         raise HTTPException(status_code=400, detail="Enter at least one song name.")
     results = await asyncio.gather(*[_resolve_one(q) for q in cleaned_inputs])
     return list(results)
+
+
+async def _resolve_candidates_one(raw_query: str, per_song: int) -> CandidateGroup:
+    cleaned = clean_song_query(raw_query)
+    if not cleaned:
+        return CandidateGroup(query=raw_query, cleaned_query="", candidates=[])
+    direct_id = _extract_yt_id(cleaned)
+    if direct_id:
+        single = await _resolve_one(raw_query)
+        return CandidateGroup(
+            query=raw_query,
+            cleaned_query=cleaned,
+            candidates=[single] if single.video_id else [],
+        )
+    async with SEARCH_SEM:
+        cands = await asyncio.to_thread(_search_many_sync, cleaned, per_song)
+    return CandidateGroup(query=raw_query, cleaned_query=cleaned, candidates=cands)
+
+
+@app.post("/api/resolve-candidates", response_model=list[CandidateGroup])
+async def resolve_song_candidates(req: ResolveRequest) -> list[CandidateGroup]:
+    cleaned_inputs = [q.strip() for q in req.queries if q.strip()]
+    if not cleaned_inputs:
+        raise HTTPException(status_code=400, detail="Enter at least one song name.")
+    groups = await asyncio.gather(
+        *[_resolve_candidates_one(q, req.candidates_per_song) for q in cleaned_inputs]
+    )
+    return list(groups)
 
 
 @app.post("/api/ocr-image", response_model=OcrResponse)

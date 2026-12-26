@@ -205,6 +205,23 @@
       .ocr-modal-body { grid-template-columns: 1fr; overflow-y: auto; }
     }
 
+    /* Per-Song Video Version Picker Modal */
+    .picker-modal { max-width: 900px; }
+    .picker-groups { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
+    .picker-group { border: 1px solid #2b303e; border-radius: 11px; background: #12151c; padding: 11px; }
+    .picker-group-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .picker-group-head strong { font-size: 13px; color: var(--accent-text); }
+    .picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+    .cand-card {
+      text-align: left; padding: 7px; border-radius: 9px; border: 1px solid #2b303d; background: #181c25;
+      cursor: pointer; transition: .13s; display: flex; flex-direction: column; gap: 6px; color: var(--text);
+    }
+    .cand-card:hover { border-color: #4a5268; background: #1e2330; }
+    .cand-card.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+    .cand-card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: #0a0c10; }
+    .cand-title { font-size: 11.5px; font-weight: 650; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .cand-meta { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
     @media (max-width: 1040px) {
       body { overflow: auto; }
       .workspace, .player-stage { grid-template-columns: 1fr; overflow: visible; }
@@ -361,6 +378,26 @@
         <div class="ocr-modal-foot-right">
           <button id="ocrQueueBtn" class="btn" disabled>+ Add to Queue</button>
           <button id="ocrPlayBtn" class="btn primary" disabled>▶ Find & Auto-Play</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Per-Song Video Version Picker Modal -->
+  <div id="pickerModalBackdrop" class="ocr-modal-backdrop">
+    <div class="ocr-modal picker-modal" role="dialog" aria-label="Choose Exact Video Version">
+      <div class="ocr-modal-head">
+        <div>
+          <strong>🎬 Pick Exact Video Version per Song</strong>
+          <small id="pickerModalSub">Choose the exact artist/version for each track before playing</small>
+        </div>
+        <button id="pickerCloseBtn" class="btn sm">Close</button>
+      </div>
+      <div id="pickerGroups" class="picker-groups"></div>
+      <div class="ocr-modal-foot">
+        <button id="pickerCancelBtn" class="btn">Cancel</button>
+        <div class="ocr-modal-foot-right">
+          <button id="pickerConfirmBtn" class="btn primary">▶ Play Selected</button>
         </div>
       </div>
     </div>
@@ -681,40 +718,122 @@
       $('autoDjToggle').textContent = autoDj ? '✨ Auto-DJ: ON' : '✨ Auto-DJ: OFF';
     });
 
+    let pickerState = { replace: true, groups: [], selected: [] };
+
+    function closePickerModal() {
+      $('pickerModalBackdrop').classList.remove('show');
+    }
+
+    function renderPickerModal() {
+      const box = $('pickerGroups');
+      const countSelected = pickerState.selected.filter(Boolean).length;
+      $('pickerConfirmBtn').textContent = pickerState.replace
+        ? `▶ Play Selected (${countSelected})`
+        : `+ Add Selected (${countSelected})`;
+      $('pickerConfirmBtn').disabled = countSelected === 0;
+
+      box.innerHTML = pickerState.groups.map((g, gi) => {
+        const chosen = pickerState.selected[gi];
+        return `
+          <div class="picker-group">
+            <div class="picker-group-head">
+              <strong>${gi + 1}. ${g.cleaned_query || g.query}</strong>
+              <button class="btn sm ${chosen === null ? 'active' : ''}" data-skip-group="${gi}">
+                ${chosen === null ? 'Skipped' : 'Skip'}
+              </button>
+            </div>
+            ${!g.candidates.length
+              ? '<div class="empty" style="padding:10px">No videos found for this song.</div>'
+              : `<div class="picker-grid">
+                  ${g.candidates.map((c, ci) => `
+                    <button type="button" class="cand-card ${chosen && chosen.video_id === c.video_id ? 'selected' : ''}" data-pick-g="${gi}" data-pick-c="${ci}">
+                      <img src="${c.thumbnail}" alt="" />
+                      <div class="cand-title" title="${c.title}">${c.title}</div>
+                      <div class="cand-meta">${c.channel || 'YouTube'}${c.duration ? ' · ' + fmtDur(c.duration) : ''}</div>
+                    </button>
+                  `).join('')}
+                </div>`}
+          </div>
+        `;
+      }).join('');
+    }
+
+    $('pickerCloseBtn').addEventListener('click', closePickerModal);
+    $('pickerCancelBtn').addEventListener('click', closePickerModal);
+    $('pickerModalBackdrop').addEventListener('click', e => {
+      if (e.target === $('pickerModalBackdrop')) closePickerModal();
+    });
+    $('pickerGroups').addEventListener('click', e => {
+      const skipBtn = e.target.closest('button[data-skip-group]');
+      if (skipBtn) {
+        const gi = Number(skipBtn.dataset.skipGroup);
+        pickerState.selected[gi] = pickerState.selected[gi] === null
+          ? (pickerState.groups[gi]?.candidates[0] || null)
+          : null;
+        renderPickerModal();
+        return;
+      }
+      const card = e.target.closest('button[data-pick-g]');
+      if (card) {
+        const gi = Number(card.dataset.pickG);
+        const ci = Number(card.dataset.pickC);
+        pickerState.selected[gi] = pickerState.groups[gi]?.candidates[ci] || null;
+        renderPickerModal();
+      }
+    });
+    $('pickerConfirmBtn').addEventListener('click', () => {
+      const chosenTracks = pickerState.selected.filter(Boolean);
+      const seenIds = new Set(pickerState.replace ? [] : queue.map(t => t.video_id));
+      const fresh = [];
+      for (const t of chosenTracks) {
+        if (t.video_id && !seenIds.has(t.video_id)) {
+          seenIds.add(t.video_id);
+          fresh.push(t);
+        }
+      }
+      closePickerModal();
+      if (!fresh.length) {
+        setMsg('All selected songs are already in the queue.', true);
+        return;
+      }
+      if (pickerState.replace) {
+        queue = fresh;
+        playAt(0);
+      } else {
+        const wasEmpty = queue.length === 0;
+        queue = [...queue, ...fresh];
+        if (wasEmpty) playAt(0);
+        else renderQueue();
+      }
+      $('songInput').value = '';
+      setMsg(`Loaded ${fresh.length} chosen song(s) into Auto-Player!`);
+    });
+
     async function resolveAndQueue(replace) {
       const lines = $('songInput').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
       if (!lines.length) { setMsg('Type, paste, or drop an image with song names first.', true); return; }
-      setMsg(`Searching ${lines.length} song${lines.length > 1 ? 's' : ''} on YouTube…`);
+      setMsg(`Finding top video choices for ${lines.length} song${lines.length > 1 ? 's' : ''}…`);
       $('playNowBtn').disabled = true;
       $('appendBtn').disabled = true;
       try {
-        const res = await fetch('/api/resolve', {
+        const res = await fetch('/api/resolve-candidates', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ queries: lines }),
+          body: JSON.stringify({ queries: lines, candidates_per_song: 4 }),
         });
-        const tracks = await res.json();
-        if (!res.ok) throw new Error(tracks.detail || 'Search failed');
-        const seenIds = new Set(replace ? [] : queue.map(t => t.video_id));
-        const found = [];
-        for (const t of tracks) {
-          if (t.video_id && !seenIds.has(t.video_id)) {
-            seenIds.add(t.video_id);
-            found.push(t);
-          }
-        }
-        if (!found.length) throw new Error('No new matching songs found (already in queue).');
-        if (replace) {
-          queue = found;
-          playAt(0);
-        } else {
-          const wasEmpty = queue.length === 0;
-          queue = [...queue, ...found];
-          if (wasEmpty) playAt(0);
-          else renderQueue();
-        }
-        $('songInput').value = '';
-        setMsg(`Loaded ${found.length} of ${lines.length} song(s) into Auto-Player!`);
+        const groups = await res.json();
+        if (!res.ok) throw new Error(groups.detail || 'Search failed');
+        const hasAny = groups.some(g => g.candidates?.length);
+        if (!hasAny) throw new Error('No matching songs found.');
+        pickerState = {
+          replace,
+          groups,
+          selected: groups.map(g => g.candidates?.[0] || null),
+        };
+        $('pickerModalSub').textContent = `Pick the exact version for each of your ${groups.length} song(s)`;
+        renderPickerModal();
+        $('pickerModalBackdrop').classList.add('show');
+        setMsg('');
       } catch (e) {
         setMsg(e.message, true);
       } finally {
