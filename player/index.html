@@ -175,6 +175,9 @@
     .track-info small { display: block; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .track-del { border: 0; background: none; color: #8c93a4; cursor: pointer; font-size: 14px; padding: 2px 5px; flex: none; }
     .track-del:hover { color: var(--err); }
+    .track-dl { border: 1px solid #303645; background: #1a1e28; color: var(--accent-text); border-radius: 6px; cursor: pointer; font-size: 11px; padding: 3px 6px; flex: none; transition: .13s; }
+    .track-dl:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .track-dl.sent { border-color: #215e49; background: #143329; color: var(--ok); }
 
     .status-msg { margin-top: 7px; font-size: 11.5px; color: var(--accent-text); }
     .err-msg { margin-top: 7px; font-size: 11.5px; color: var(--err); }
@@ -395,7 +398,10 @@
             <div class="kicker">05 / UP NEXT</div>
             <h2 id="queueHeading" style="margin:0">Queue (0)</h2>
           </div>
-          <button id="clearQueueBtn" class="btn sm">Clear</button>
+          <div style="display:flex;gap:5px">
+            <button id="dlAllBtn" class="btn sm active" title="Send all queued tracks to Media Downloader (:5175) -> Desktop\Music">⬇ Download All</button>
+            <button id="clearQueueBtn" class="btn sm">Clear</button>
+          </div>
         </div>
         <div id="queueList" class="queue-list">
           <div class="empty">Your auto-play queue is empty.</div>
@@ -526,6 +532,7 @@
             <strong title="${t.title}">${i + 1}. ${t.title}</strong>
             <small>${t.channel || 'YouTube'}${t.duration ? ' · ' + fmtDur(t.duration) : ''}</small>
           </div>
+          <button class="track-dl" data-dl="${i}" title="Download 320k MP3 via Media Downloader -> Desktop\\Music">⬇</button>
           <button class="track-del" data-del="${i}" title="Remove">×</button>
         </div>
       `).join('');
@@ -934,7 +941,55 @@
       renderQueue();
     });
 
+    async function sendToDownloader(tracks, triggerBtn) {
+      const urls = tracks.map(t => t.url || (t.video_id ? `https://www.youtube.com/watch?v=${t.video_id}` : '')).filter(Boolean);
+      if (!urls.length) return;
+      if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = '…'; }
+      try {
+        const res = await fetch('http://localhost:5175/api/download/batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            urls,
+            media_type: 'audio',
+            audio_format: 'mp3',
+            audio_bitrate: '320',
+            destination: 'music',
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Downloader rejected request');
+        if (triggerBtn) {
+          triggerBtn.classList.add('sent');
+          triggerBtn.textContent = urls.length > 1 ? `✓ Sent (${urls.length})` : '✓';
+          if (triggerBtn.id === 'dlAllBtn') {
+            setTimeout(() => {
+              triggerBtn.disabled = false;
+              triggerBtn.classList.remove('sent');
+              triggerBtn.textContent = '⬇ Download All';
+            }, 3500);
+          }
+        }
+        setMsg(`⬇ Sent ${urls.length} track(s) to Media Downloader (:5175) -> Desktop\\Music! Open Practice Studio once done.`);
+      } catch (e) {
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = urls.length > 1 ? '⬇ Download All' : '⬇'; }
+        setMsg('Could not reach Media Downloader (:5175). Make sure start_downloader.bat or start.bat is running!', true);
+      }
+    }
+
+    $('dlAllBtn').addEventListener('click', () => {
+      if (!queue.length) { setMsg('Queue is empty.', true); return; }
+      void sendToDownloader(queue, $('dlAllBtn'));
+    });
+
     $('queueList').addEventListener('click', e => {
+      const dl = e.target.closest('button[data-dl]');
+      if (dl) {
+        e.stopPropagation();
+        const t = queue[Number(dl.dataset.dl)];
+        if (t) void sendToDownloader([t], dl);
+        return;
+      }
       const del = e.target.closest('button[data-del]');
       if (del) {
         e.stopPropagation();
