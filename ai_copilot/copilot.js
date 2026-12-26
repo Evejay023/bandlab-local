@@ -110,7 +110,7 @@
     </div>
     <div id="blChatPane" style="display:flex;flex-direction:column;flex:1;min-height:0">
       <div id="blAiChat" class="bl-ai-chat">
-        <div class="bl-msg ai">Kumusta! Ako ang local <b>BandLab AI</b> mo (<b>Qwen 2.5 3B</b> + <b>RTX 4050 Neural Command Brain</b>). Pwede ka magtanong ng kahit ano (chords, mixing, worship lineup, music theory) o utusan akong mag-mute/solo, gumawa ng beat, mag-search, o mag-download!</div>
+        <div class="bl-msg ai">Kumusta! Ako ang local <b>BandLab AI</b> mo (<b>Google Gemma 3 4B</b> + <b>RTX 4050 Neural Command Brain</b>). Pwede ka magtanong ng kahit ano (chords, mixing, worship lineup, music theory) o utusan akong mag-mute/solo, gumawa ng beat, mag-search, o mag-download!</div>
       </div>
       <div class="bl-ai-chips">
         ${quickChips.map(c => `<button class="bl-chip" data-bl-chip="${c.replace(/"/g, '&quot;')}">${c}</button>`).join('')}
@@ -169,19 +169,21 @@
     if (!prompt) return;
     addMsg('user', prompt);
     inputEl.value = '';
-    const thinkingEl = addMsg('ai', '⏳ Thinking on RTX 4050…');
+    const thinkingEl = addMsg('ai', '⏳ Thinking on RTX 4050 (Gemma 3 4B)…');
+    const nowTitle = document.getElementById('nowTitle')?.textContent?.trim() || '';
+    const appCtx = nowTitle ? `Now Playing: ${nowTitle}` : '';
     try {
       const res = await fetch(`${AI_BASE}/api/ai/command`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, current_app: CURRENT_APP, history: chatHistory.slice(-8) }),
+        body: JSON.stringify({ prompt, current_app: CURRENT_APP, history: chatHistory.slice(-8), app_context: appCtx }),
       });
       const data = await res.json();
       thinkingEl.remove();
       if (!res.ok) throw new Error(data.detail || 'AI error');
       chatHistory.push({ role: 'user', content: prompt }, { role: 'assistant', content: data.reply || '' });
       let meta = data.action === 'general_chat'
-        ? `<span>🤖 ${data.payload?.llm_model || 'qwen2.5:3b'} · Local LLM</span>`
+        ? `<span>🤖 ${data.payload?.llm_model || 'gemma3:4b'} · Local RTX 4050</span>`
         : `<span>🧠 ${data.intent} (${Math.round((data.confidence || 0) * 100)}%)</span>`;
       if (data.cross_app && data.target_url) {
         meta += `<a class="bl-msg-link" href="${data.target_url}" target="_blank">Open ${data.target_app.toUpperCase()} ↗</a>`;

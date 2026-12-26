@@ -225,21 +225,22 @@ class CommandRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=1500)
     current_app: str = "player"
     history: list[dict[str, str]] = Field(default_factory=list)
+    app_context: str = ""
 
 
 OLLAMA_URL = "http://127.0.0.1:11434"
-OLLAMA_MODEL = "qwen2.5:3b"
+OLLAMA_MODEL = "gemma3:4b"
 
 BANDLAB_SYSTEM_PROMPT = (
-    "You are BandLab Local AI, a friendly, smart Filipino-English (Taglish) musician, audio engineer, "
-    "worship leader, and music producer assistant running locally on the user's NVIDIA RTX 4050.\n"
+    "You are BandLab Local AI (powered by Google Gemma 3 4B + RTX 4050 Neural Command Brain), "
+    "a friendly, sharp Filipino-English (Taglish) musician, audio engineer, worship leader, and music producer assistant.\n"
     "You live inside the BandLab Local 4-app suite:\n"
     "1. Practice Studio (:5173): AI stem separation (Ultra Deep 14-stem, Pro 7-stem, 6-stem, 4-stem), mute/solo/volume, A-B loop, presets.\n"
     "2. Production Workshop (:5174): 57+ instruments, Drum Machine, Piano Roll, FX rack, WAV export.\n"
     "3. Media Downloader (:5175): Zero-ads batch MP3/MP4 downloader to Desktop\\Music.\n"
     "4. Auto-Player & AI DJ (:5176): YouTube IFrame jukebox, screenshot OCR, live charts, artist catalog search.\n"
-    "Answer questions naturally, concisely, and helpfully in friendly Taglish or English matching the user's language. "
-    "You can answer anything: music theory, song chords, worship setlists, mixing/EQ tips, practice advice, or casual chat."
+    "Speak natural, clear, conversational Taglish or English matching the user's language (never use weird literal Tagalog translations). "
+    "Be concise, smart, and accurate about chords, music theory, worship setlists, audio mixing/EQ, and BandLab Local."
 )
 
 
@@ -275,9 +276,10 @@ def _ensure_ollama_running() -> None:
         pass
 
 
-def _ask_ollama_sync(prompt: str, history: list[dict[str, str]], current_app: str) -> tuple[str, str]:
+def _ask_ollama_sync(prompt: str, history: list[dict[str, str]], current_app: str, app_context: str = "") -> tuple[str, str]:
     _ensure_ollama_running()
-    messages = [{"role": "system", "content": f"{BANDLAB_SYSTEM_PROMPT}\nUser is currently in app: {current_app}."}]
+    ctx_note = f"\nLive app context: {app_context}" if app_context else ""
+    messages = [{"role": "system", "content": f"{BANDLAB_SYSTEM_PROMPT}\nUser is currently in app: {current_app}.{ctx_note}"}]
     for h in history[-8:]:
         role = h.get("role")
         content = (h.get("content") or "").strip()
@@ -397,7 +399,7 @@ async def handle_command(req: CommandRequest):
         or len(prompt.split()) <= 2 and p_low in ("hi", "hi?", "hello", "hey", "yo", "kamusta", "kumusta", "sino ka", "thanks", "salamat")
     )
     if looks_like_question:
-        llm_reply, llm_model = await asyncio.to_thread(_ask_ollama_sync, prompt, req.history, req.current_app)
+        llm_reply, llm_model = await asyncio.to_thread(_ask_ollama_sync, prompt, req.history, req.current_app, req.app_context)
         return {
             "intent": "general_chat",
             "confidence": confidence,
