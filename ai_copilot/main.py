@@ -9,6 +9,8 @@ import asyncio
 import json
 import pickle
 import re
+import shutil
+import subprocess
 import time
 import urllib.request
 import uuid
@@ -241,7 +243,36 @@ BANDLAB_SYSTEM_PROMPT = (
 )
 
 
+def _ensure_ollama_running() -> None:
+    try:
+        with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=1.2):
+            return
+    except Exception:
+        pass
+    exe = shutil.which("ollama")
+    if not exe:
+        return
+    try:
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.Popen(
+            [exe, "serve"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creationflags,
+        )
+        for _ in range(15):
+            time.sleep(0.35)
+            try:
+                with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=1.0):
+                    return
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+
 def _ask_ollama_sync(prompt: str, history: list[dict[str, str]], current_app: str) -> tuple[str, str]:
+    _ensure_ollama_running()
     messages = [{"role": "system", "content": f"{BANDLAB_SYSTEM_PROMPT}\nUser is currently in app: {current_app}."}]
     for h in history[-8:]:
         role = h.get("role")

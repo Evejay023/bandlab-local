@@ -6,5 +6,6 @@ echo   RTX 4050 GPU-Trained PyTorch Neural Copilot
 echo ====================================================
 echo.
 cd /d "c:\Dev\bandlab\ai_copilot"
+where ollama >nul 2>nul && start "" /B ollama serve >nul 2>nul
 "c:\Dev\bandlab\backend\.venv\Scripts\uvicorn.exe" main:app --host 127.0.0.1 --port 5177 --reload
 pause
