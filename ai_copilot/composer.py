@@ -240,35 +240,66 @@ def compose_workshop_project(prompt: str) -> tuple[dict[str, Any], str]:
     """Compose a complete, playable WorkshopProject matching the user's exact vibe & genre."""
     p = prompt.lower()
 
-    # 1. HORROR / SCARY / THRILLER / DARK / CREEPY / SUSPENSE / TENSION
-    if any(k in p for k in ("horror", "scary", "creepy", "haunted", "thriller", "suspense", "dark", "intense", "evil", "monster", "ghost", "nightmare", "boss fight", "cinematic")):
+    # 1. HORROR / SCARY / THRILLER / DARK / CREEPY / TIP TOE (INSIDIOUS) / SUSPENSE
+    if any(k in p for k in ("horro", "horror", "scary", "creepy", "haunted", "thriller", "suspense", "dark", "intense", "evil", "monster", "ghost", "nightmare", "boss fight", "cinematic", "tip toe", "tiptoe", "insidious", "katakot", "multo")):
+        is_tiptoe = any(k in p for k in ("tip toe", "tiptoe", "insidious", "doll", "music box", "creepy"))
         is_intense = any(k in p for k in ("intense", "chase", "boss", "action", "epic", "battle"))
-        key, bpm = _extract_key_and_bpm(prompt, "C#", 126 if is_intense else 72)
+        key, bpm = _extract_key_and_bpm(prompt, "C#", 126 if is_intense else (104 if is_tiptoe else 72))
         semi = NOTE_TO_SEMI[key]
-        # Diminished + Half-step Phrygian + Tritone cluster = instant horror tension!
-        chords = [(0, "tritone"), (1, "dim"), (6, "cluster"), (0, "dim")]
+        chords = [(0, "dim"), (6, "tritone"), (1, "cluster"), (0, "dim")] if is_tiptoe else [(0, "tritone"), (1, "dim"), (6, "cluster"), (0, "dim")]
         drums = {
-            "kick":         [1,0,1,0, 0,0,0,0, 1,0,1,0, 0,0,1,1] if is_intense else [1,0,1,0, 0,0,0,0, 1,0,1,0, 0,0,0,0],  # Heartbeat thump!
+            "kick":         [1,0,1,0, 0,0,0,0, 1,0,1,0, 0,0,1,1] if is_intense else [1,0,0,0, 0,0,0,0, 1,0,1,0, 0,0,0,0],
             "tom":          [0,0,0,0, 1,0,0,1, 0,0,0,0, 1,1,1,1] if is_intense else [0,0,0,0, 0,0,0,0, 0,0,0,0, 1,0,0,0],
-            "rim":          [0,0,0,1, 0,0,1,0, 0,0,0,1, 0,1,0,0],
+            "rim":          [0,0,1,0, 0,0,1,0, 0,0,1,0, 0,1,0,1] if is_tiptoe else [0,0,0,1, 0,0,1,0, 0,0,0,1, 0,1,0,0],
             "crash":        [1,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1],
             "snare":        [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,1,0] if is_intense else [0]*16,
         }
-        style_name = f"AI {'Intense Horror Chase' if is_intense else 'Dark Horror Suspense'} ({key} Dim)"
+        style_name = (
+            f"AI Creepy Tip-Toe Horror ({key} Dim)" if is_tiptoe
+            else f"AI {'Intense Horror Chase' if is_intense else 'Dark Horror Suspense'} ({key} Dim)"
+        )
         project = {
             "name": style_name,
             "bpm": bpm,
             "bars": 2,
             "tracks": [
-                _make_track("Heartbeat & War Drums", "drum_tr808", "#e11d48", 0.96, 0, drum_pattern=drums, fx_patch={"reverb": 0.62, "distortion": 0.35}),
-                _make_track("Haunted Church Organ", "church_organ", "#a855f7", 0.85, -0.2, notes=_gen_progression_notes(semi, chords, 3, "horror_pulse"), fx_patch={"reverb": 0.78, "delay": 0.32, "distortion": 0.2}),
-                _make_track("Screeching Horror Strings", "violin", "#f43f5e", 0.78, 0.25, notes=_gen_progression_notes(semi, chords, 5, "horror_screech"), fx_patch={"reverb": 0.82, "chorus": 0.45, "delay": 0.28}),
-                _make_track("Dark Choir & Cello", "choir_aahs", "#6366f1", 0.74, 0.0, notes=_gen_progression_notes(semi, chords, 3, "pad"), fx_patch={"reverb": 0.88, "filterFreq": 3200}),
-                _make_track("Abyss Sub Drone", "synth_bass_2", "#fb7185", 0.95, 0, notes=_gen_bass_notes(semi, chords, "drone"), fx_patch={"distortion": 0.38, "filterFreq": 1600}),
+                _make_track("Heartbeat & Creepy Rim", "drum_tr808", "#e11d48", 0.92, 0, drum_pattern=drums, fx_patch={"reverb": 0.62, "distortion": 0.3}),
+                _make_track("Creepy Pizzicato / Harpsichord" if is_tiptoe else "Haunted Church Organ", "harpsichord" if is_tiptoe else "church_organ", "#a855f7", 0.86, -0.2, notes=_gen_progression_notes(semi, chords, 4 if is_tiptoe else 3, "arp" if is_tiptoe else "horror_pulse"), fx_patch={"reverb": 0.78, "delay": 0.34, "chorus": 0.3}),
+                _make_track("Screeching Horror Violin", "violin", "#f43f5e", 0.8, 0.25, notes=_gen_progression_notes(semi, chords, 5, "horror_screech"), fx_patch={"reverb": 0.84, "chorus": 0.45, "delay": 0.28}),
+                _make_track("Haunted Choir", "choir_aahs", "#6366f1", 0.74, 0.0, notes=_gen_progression_notes(semi, chords, 3, "pad"), fx_patch={"reverb": 0.88, "filterFreq": 3200}),
+                _make_track("Abyss Sub Drone", "synth_bass_2", "#fb7185", 0.94, 0, notes=_gen_bass_notes(semi, chords, "drone"), fx_patch={"distortion": 0.35, "filterFreq": 1600}),
             ],
             "masterFx": DEFAULT_MASTER_FX,
         }
-        return project, f"Composed **{style_name}** at **{bpm} BPM** (Tritone/Diminished Haunted Organ + Screeching Violin + Dark Choir + Heartbeat 808 + Sub Drone)!"
+        return project, f"Composed **{style_name}** at **{bpm} BPM** (Diminished/Tritone Horror: {'Harpsichord' if is_tiptoe else 'Haunted Organ'} + Screeching Violin + Haunted Choir + Heartbeat 808 + Sub Drone)!"
+
+    # 1B. CHIPTUNE / ROBLOX / ARCADE / 8-BIT / FUN GAME (e.g. Raining Tacos!)
+    if any(k in p for k in ("roblox", "taco", "tacos", "arcade", "8-bit", "8bit", "chiptune", "game", "mario", "pixel", "retro", "funny", "meme")):
+        key, bpm = _extract_key_and_bpm(prompt, "C", 136)
+        semi = NOTE_TO_SEMI[key]
+        # Bouncy upbeat I - V - vi - IV arcade melody progression
+        chords = [(0, "maj"), (7, "maj"), (9, "min"), (5, "maj")]
+        drums = {
+            "kick":         [1,0,0,0, 1,0,0,0, 1,0,0,0, 1,0,1,0],
+            "snare":        [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+            "clap":         [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,1],
+            "hihat-closed": [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0],
+            "hihat-open":   [0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,1,0],
+        }
+        style_name = f"AI Arcade / Roblox Chiptune ({key} Major)"
+        project = {
+            "name": style_name,
+            "bpm": bpm,
+            "bars": 2,
+            "tracks": [
+                _make_track("8-Bit Arcade Drums", "drum_cr78", "#f97316", 0.9, 0, drum_pattern=drums, fx_patch={"reverb": 0.1}),
+                _make_track("Retro Square Melody", "lead_1_square", "#e879f9", 0.88, -0.1, notes=_gen_progression_notes(semi, chords, 5, "arp"), fx_patch={"reverb": 0.18, "delay": 0.16}),
+                _make_track("Bouncy Arcade Chords", "clavinet", "#60a5fa", 0.8, 0.15, notes=_gen_progression_notes(semi, chords, 4, "stabs"), fx_patch={"reverb": 0.14}),
+                _make_track("Chiptune Synth Bass", "synth_bass_1", "#34d399", 0.92, 0, notes=_gen_bass_notes(semi, chords, "funk"), fx_patch={"reverb": 0.05}),
+            ],
+            "masterFx": DEFAULT_MASTER_FX,
+        }
+        return project, f"Composed **{style_name}** at **{bpm} BPM** (Retro Square 8-Bit Lead + Bouncy Clavinet + Chiptune Synth Bass + Arcade Drums)!"
 
     # 2. WESTERN / COUNTRY / OLD GUITAR / COWBOY / FOLK
     if any(k in p for k in ("western", "cowboy", "country", "spaghetti", "old guitar", "old gruitar", "wild west", "desert", "folk")):
