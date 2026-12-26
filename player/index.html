@@ -299,6 +299,12 @@
     .toast-bar { height: 4px; border-radius: 99px; background: #262b38; overflow: hidden; margin-top: 4px; }
     .toast-bar > span { display: block; height: 100%; width: 0%; background: var(--accent); transition: width .25s ease; }
     .toast.ok .toast-bar > span { background: var(--ok); }
+    .toast-action {
+      margin-top: 6px; display: inline-flex; align-items: center; gap: 5px; align-self: flex-start;
+      padding: 4px 9px; border-radius: 7px; font-size: 11px; font-weight: 650; text-decoration: none;
+      border: 1px solid #3c4457; background: #1c212d; color: var(--accent-text); transition: .13s;
+    }
+    .toast-action:hover { border-color: var(--accent); background: var(--accent-soft); }
     @keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
 
     @media (max-width: 1040px) {
@@ -540,6 +546,7 @@
     let ytReady = false;
     let ytCreating = false;
     let pendingVideoId = null;
+    let consecutiveErrors = 0;
 
     function setPlayerPill(state, label) {
       const pill = $('playerStatusPill');
@@ -569,9 +576,15 @@
         </div>
         <div class="toast-detail" style="${detail ? '' : 'display:none'}"></div>
         ${opts.progress ? '<div class="toast-bar"><span></span></div>' : ''}
+        ${opts.action ? '<a class="toast-action" target="_blank" rel="noopener noreferrer"></a>' : ''}
       `;
       el.querySelector('.toast-title').textContent = title;
       if (detail) el.querySelector('.toast-detail').textContent = detail;
+      if (opts.action) {
+        const a = el.querySelector('.toast-action');
+        a.textContent = opts.action.label;
+        a.href = opts.action.href;
+      }
       let timer = null;
       const dismiss = () => {
         if (timer) clearTimeout(timer);
@@ -611,7 +624,7 @@
       ytPlayer = new YT.Player('ytPlayer', {
         width: '100%',
         height: '100%',
-        playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1 },
+        playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1, origin: window.location.origin },
         events: {
           onReady: () => {
             ytReady = true;
@@ -627,6 +640,7 @@
           },
           onStateChange: e => {
             if (e.data === 1) {
+              consecutiveErrors = 0;
               setPlayerPill('playing', 'Playing');
               $('toggleBtn').textContent = '⏸ Pause';
             } else if (e.data === 2) {
@@ -642,10 +656,29 @@
               void playNext();
             }
           },
-          onError: () => {
-            setPlayerPill('error', 'Skipped Error');
-            showToast('Video unavailable', 'Skipping to next track in queue…', 'warn', { duration: 3000 });
-            setTimeout(() => void playNext(), 900);
+          onError: e => {
+            const code = e?.data;
+            const cur = queue[currentIndex];
+            const ytUrl = cur?.url || (cur?.video_id ? `https://www.youtube.com/watch?v=${cur.video_id}` : '');
+            const isEmbedBlock = code === 101 || code === 150;
+            const title = isEmbedBlock
+              ? 'Embed disabled by uploader'
+              : (code === 100 ? 'Video removed or private' : `YouTube playback error (${code ?? '?'})`);
+            consecutiveErrors += 1;
+            const shouldStop = queue.length <= 1 || consecutiveErrors >= queue.length;
+            const detail = isEmbedBlock
+              ? (shouldStop
+                ? 'Plays on YouTube.com only — pick another version, click ⬇ to download, or open on YouTube.'
+                : 'Plays on YouTube.com only — skipping to next track…')
+              : (shouldStop ? 'Playback stopped to prevent looping.' : 'Skipping to next track in queue…');
+
+            setPlayerPill('error', isEmbedBlock ? 'Embed Blocked' : 'Playback Error');
+            $('toggleBtn').textContent = '▶ Play';
+            showToast(title, detail, isEmbedBlock ? 'warn' : 'err', {
+              duration: shouldStop ? 8500 : 4000,
+              action: ytUrl ? { label: 'Open on YouTube ↗', href: ytUrl } : undefined,
+            });
+            if (!shouldStop) setTimeout(() => void playNext(), 1100);
           },
         },
       });
