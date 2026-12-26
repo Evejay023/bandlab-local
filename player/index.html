@@ -66,6 +66,20 @@
     .sidebar.collapsed .nav-btn { justify-content: center; padding: 8px 0; width: 36px; height: 36px; margin: 0 auto; }
     .nav-btn:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
     .nav-btn.active { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+    .nav-btn.panel-toggle { cursor: pointer; width: 100%; border-color: #262b36; background: #161922; color: #7e8699; }
+    .nav-btn.panel-toggle.active { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+    .nav-btn.panel-toggle:hover { border-color: var(--accent); color: var(--accent-text); }
+    .side-divider { height: 1px; background: var(--border); width: 100%; margin: 2px 0; }
+    .panel-hide-btn {
+      width: 24px; height: 24px; border-radius: 6px; border: 1px solid #2b303e; background: #171b24;
+      color: #8c94a8; cursor: pointer; display: grid; place-items: center; font-size: 13px; line-height: 1; flex: none;
+    }
+    .panel-hide-btn:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+    .is-hidden { display: none !important; }
+    .workspace.no-left { grid-template-columns: minmax(0, 1fr); }
+    .player-stage.no-queue { grid-template-columns: minmax(0, 1fr); }
+    .center-col.theater .video-card { flex: 1; }
+    .center-col.theater .yt-wrap { max-height: 540px; flex: 1; }
     .nav-ico { font-size: 14px; flex: none; width: 18px; text-align: center; }
     .side-foot { margin-top: auto; font-size: 10px; color: var(--muted); padding: 8px 6px 0; border-top: 1px solid var(--border); }
 
@@ -424,15 +438,39 @@
         <span class="nav-ico">⬇</span><span class="nav-label">Downloader</span>
       </a>
     </nav>
-    <div class="side-foot">Tip: Press <b>Ctrl+B</b> to toggle sidebar</div>
+    <div class="side-divider"></div>
+    <div class="side-label">SHOW / HIDE PANELS</div>
+    <nav class="nav-links" id="panelTogglesNav">
+      <button class="nav-btn panel-toggle active" data-panel="lineup" title="Toggle Smart Lineup & OCR">
+        <span class="nav-ico">📝</span><span class="nav-label">Smart Lineup</span>
+      </button>
+      <button class="nav-btn panel-toggle active" data-panel="dj" title="Toggle AI DJ Suggester">
+        <span class="nav-ico">✨</span><span class="nav-label">AI DJ</span>
+      </button>
+      <button class="nav-btn panel-toggle active" data-panel="setlists" title="Toggle Saved Setlists">
+        <span class="nav-ico">📂</span><span class="nav-label">Saved Setlists</span>
+      </button>
+      <button class="nav-btn panel-toggle active" data-panel="catalog" title="Toggle YouTube Catalog & Charts">
+        <span class="nav-ico">🔥</span><span class="nav-label">YT Catalog</span>
+      </button>
+      <button class="nav-btn panel-toggle active" data-panel="queue" title="Toggle Queue">
+        <span class="nav-ico">📋</span><span class="nav-label">Queue</span>
+      </button>
+    </nav>
+    <div class="side-foot">Click panel icons to hide/show & free up space! (<b>Ctrl+B</b>)</div>
   </aside>
 
-  <main class="workspace">
-    <div class="col">
+  <main id="workspaceMain" class="workspace">
+    <div id="leftCol" class="col">
       <!-- 01: Smart Lineup Input + Screenshot OCR -->
-      <section class="card">
-        <div class="kicker">01 / SMART LINEUP & IMAGE OCR</div>
-        <h2>Type, paste, or drop a setlist photo</h2>
+      <section id="panelLineup" class="card">
+        <div class="queue-head" style="margin-bottom:6px">
+          <div>
+            <div class="kicker">01 / SMART LINEUP & IMAGE OCR</div>
+            <h2 style="margin:0">Type, paste, or drop a setlist photo</h2>
+          </div>
+          <button class="panel-hide-btn" data-hide-panel="lineup" title="Hide Smart Lineup (restore from sidebar)">−</button>
+        </div>
         <div id="ocrDrop" class="ocr-drop" title="Drop a screenshot/photo of a song list, click to browse, or press Ctrl+V anywhere">
           <span>📷 <strong>Drop / Paste (Ctrl+V) image</strong> with song list to auto-extract</span>
           <span class="btn sm" style="pointer-events:none">Upload</span>
@@ -454,13 +492,16 @@
       </section>
 
       <!-- 02: AI DJ Auto-Suggester -->
-      <section class="card">
+      <section id="panelDj" class="card">
         <div class="queue-head">
           <div>
             <div class="kicker">02 / AI DJ</div>
             <h2 style="margin:0">Smart Next-Song Suggester</h2>
           </div>
-          <button id="autoDjToggle" class="btn sm" title="Automatically queue AI DJ picks when your queue finishes">✨ Auto-DJ: OFF</button>
+          <div style="display:flex;gap:5px;align-items:center">
+            <button id="autoDjToggle" class="btn sm" title="Automatically queue AI DJ picks when your queue finishes">✨ Auto-DJ: OFF</button>
+            <button class="panel-hide-btn" data-hide-panel="dj" title="Hide AI DJ (restore from sidebar)">−</button>
+          </div>
         </div>
         <div class="mood-chips" id="moodChips">
           <button class="mood-chip" data-mood="worship upbeat">Worship Upbeat</button>
@@ -478,13 +519,16 @@
       </section>
 
       <!-- 03: Saved Setlists -->
-      <section class="card">
+      <section id="panelSetlists" class="card">
         <div class="queue-head">
           <div>
             <div class="kicker">03 / SAVED SETLISTS</div>
             <h2 style="margin:0">Practice lineups</h2>
           </div>
-          <button id="saveSetlistBtn" class="btn sm">Save Current</button>
+          <div style="display:flex;gap:5px;align-items:center">
+            <button id="saveSetlistBtn" class="btn sm">Save Current</button>
+            <button class="panel-hide-btn" data-hide-panel="setlists" title="Hide Saved Setlists (restore from sidebar)">−</button>
+          </div>
         </div>
         <div id="savedList" class="saved-list">
           <div class="empty">No saved setlists yet.</div>
@@ -492,8 +536,8 @@
       </section>
     </div>
 
-    <div class="player-stage">
-      <div class="center-col">
+    <div id="playerStage" class="player-stage">
+      <div id="centerCol" class="center-col">
         <section class="card video-card">
           <div class="now-head">
             <div>
@@ -520,11 +564,14 @@
         </section>
 
         <!-- 06: Live Charts & Top Artists + In-App YouTube Artist Search -->
-        <section class="card charts-card">
+        <section id="panelCatalog" class="card charts-card">
           <div class="charts-bar">
-            <div>
-              <div class="kicker">06 / YOUTUBE CATALOG · TOP CHARTS & ARTISTS</div>
-              <h2 id="chartsHeading" style="margin:0;font-size:14px">Top Songs & Artists</h2>
+            <div style="display:flex;align-items:center;gap:8px">
+              <div>
+                <div class="kicker">06 / YOUTUBE CATALOG · TOP CHARTS & ARTISTS</div>
+                <h2 id="chartsHeading" style="margin:0;font-size:14px">Top Songs & Artists</h2>
+              </div>
+              <button class="panel-hide-btn" data-hide-panel="catalog" title="Hide YT Catalog (Theater Mode — restore from sidebar)">−</button>
             </div>
             <div class="charts-tabs" id="chartPlatformTabs">
               <button class="chart-tab active" data-plat="apple">Apple Music</button>
@@ -566,15 +613,16 @@
         </section>
       </div>
 
-      <section class="card queue-card">
+      <section id="panelQueue" class="card queue-card">
         <div class="queue-head">
           <div>
             <div class="kicker">05 / UP NEXT</div>
             <h2 id="queueHeading" style="margin:0">Queue (0)</h2>
           </div>
-          <div style="display:flex;gap:5px">
+          <div style="display:flex;gap:5px;align-items:center">
             <button id="dlAllBtn" class="btn sm active" title="Send all queued tracks to Media Downloader (:5175) -> Desktop\Music">⬇ Download All</button>
             <button id="clearQueueBtn" class="btn sm">Clear</button>
+            <button class="panel-hide-btn" data-hide-panel="queue" title="Hide Queue (restore from sidebar)">−</button>
           </div>
         </div>
         <div id="queueList" class="queue-list">
@@ -706,6 +754,53 @@
           }
         }
       });
+
+      // Modular Hide / Show Panels with Auto-Reflow
+      const PANELS_KEY = 'bandlab_player_panels_v1';
+      const panelMap = {
+        lineup: $('panelLineup'),
+        dj: $('panelDj'),
+        setlists: $('panelSetlists'),
+        catalog: $('panelCatalog'),
+        queue: $('panelQueue'),
+      };
+      let panelState = { lineup: true, dj: true, setlists: true, catalog: true, queue: true };
+      try {
+        const savedPanels = JSON.parse(localStorage.getItem(PANELS_KEY) || 'null');
+        if (savedPanels && typeof savedPanels === 'object') panelState = { ...panelState, ...savedPanels };
+      } catch { /* ignore */ }
+
+      function applyPanelVisibility() {
+        Object.entries(panelMap).forEach(([key, el]) => {
+          if (el) el.classList.toggle('is-hidden', !panelState[key]);
+          const btn = document.querySelector(`#panelTogglesNav button[data-panel="${key}"]`);
+          if (btn) btn.classList.toggle('active', Boolean(panelState[key]));
+        });
+        const anyLeft = Boolean(panelState.lineup || panelState.dj || panelState.setlists);
+        $('leftCol').classList.toggle('is-hidden', !anyLeft);
+        $('workspaceMain').classList.toggle('no-left', !anyLeft);
+        $('playerStage').classList.toggle('no-queue', !panelState.queue);
+        $('centerCol').classList.toggle('theater', !panelState.catalog);
+        try { localStorage.setItem(PANELS_KEY, JSON.stringify(panelState)); } catch { /* ignore */ }
+      }
+
+      $('panelTogglesNav').addEventListener('click', e => {
+        const btn = e.target.closest('button[data-panel]');
+        if (!btn) return;
+        const key = btn.dataset.panel;
+        panelState[key] = !panelState[key];
+        applyPanelVisibility();
+      });
+
+      document.querySelectorAll('button[data-hide-panel]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.hidePanel;
+          panelState[key] = false;
+          applyPanelVisibility();
+        });
+      });
+
+      applyPanelVisibility();
     })();
     let queue = [];
     let currentIndex = -1;
