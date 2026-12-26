@@ -38,12 +38,6 @@ class ResolveRequest(BaseModel):
     candidates_per_song: int = Field(ge=1, le=5, default=4)
 
 
-class CandidateGroup(BaseModel):
-    query: str
-    cleaned_query: str
-    candidates: list[TrackResult] = Field(default_factory=list)
-
-
 class TrackResult(BaseModel):
     query: str
     cleaned_query: str
@@ -54,6 +48,12 @@ class TrackResult(BaseModel):
     thumbnail: str = ""
     url: str = ""
     error: Optional[str] = None
+
+
+class CandidateGroup(BaseModel):
+    query: str
+    cleaned_query: str
+    candidates: list[TrackResult] = Field(default_factory=list)
 
 
 class SaveSetlistRequest(BaseModel):
