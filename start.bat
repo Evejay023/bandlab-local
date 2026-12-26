@@ -15,7 +15,9 @@ start "BandLab Production Workshop" /D "c:\Dev\bandlab\workshop" cmd /k "npm run
 echo Starting Media Downloader on port 5175...
 start "BandLab Media Downloader" /D "c:\Dev\bandlab\downloader" cmd /k "c:\Dev\bandlab\backend\.venv\Scripts\uvicorn.exe main:app --host 127.0.0.1 --port 5175"
 
+echo Starting Auto-Player Jukebox on port 5176...
+start "BandLab Auto-Player" /D "c:\Dev\bandlab\player" cmd /k "c:\Dev\bandlab\backend\.venv\Scripts\uvicorn.exe main:app --host 127.0.0.1 --port 5176"
+
 timeout /t 4 /nobreak >nul
 start "" "http://localhost:5173"
-start "" "http://localhost:5174"
-start "" "http://localhost:5175"
+start "" "http://localhost:5176"

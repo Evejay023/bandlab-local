@@ -9,6 +9,8 @@ downloader/__pycache__/
 downloader/**/__pycache__/
 downloader/director_private/
 downloader/.env
+player/__pycache__/
+player/setlists.json
 *.pyc
 *.pyo
 

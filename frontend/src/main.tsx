@@ -451,6 +451,9 @@ function App() {
         <a className="nav-link" href="http://localhost:5175">
           <Download size={16} /> Media downloader <ArrowUpRight size={14} className="nav-arrow" />
         </a>
+        <a className="nav-link" href="http://localhost:5176">
+          <Music size={16} /> Auto-player <ArrowUpRight size={14} className="nav-arrow" />
+        </a>
 
         <div className="library-search">
           <Search size={13} />

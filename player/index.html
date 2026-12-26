@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BandLab Local — Auto-Player Jukebox</title>
+  <style>
+    :root {
+      --bg: #101216;
+      --panel: #171a21;
+      --panel-2: #1e222c;
+      --border: #2c313d;
+      --accent: #a98bff;
+      --accent-soft: #292337;
+      --accent-border: #554278;
+      --accent-text: #d4c4ff;
+      --text: #eaedf5;
+      --muted: #8e95a6;
+      --ok: #34d399;
+      --err: #fb7185;
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+    body { display: flex; flex-direction: column; overflow: hidden; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #2e3340; border-radius: 6px; }
+
+    .topbar {
+      flex: none; height: 56px; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 20px; background: #14171d; border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: #191224;
+      display: grid; place-items: center; font-weight: 900; font-size: 15px;
+      box-shadow: 0 0 20px #a98bff38;
+    }
+    .brand strong { font-size: 16px; letter-spacing: -.5px; display: block; line-height: 1.1; }
+    .brand em { font-style: normal; color: var(--accent); }
+    .brand small { font-size: 9px; letter-spacing: 1.4px; color: var(--muted); font-weight: 700; }
+
+    .nav-links { display: flex; gap: 7px; }
+    .nav-btn {
+      padding: 6px 11px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--panel-2); color: #c7ccd9; font-size: 12px; font-weight: 600;
+      text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .nav-btn:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+
+    .workspace {
+      flex: 1; min-height: 0; display: grid;
+      grid-template-columns: minmax(310px, 390px) minmax(0, 1fr);
+      gap: 14px; padding: 14px 20px; max-width: 1520px; width: 100%; margin: 0 auto; overflow: hidden;
+    }
+    .col { min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 13px; padding: 14px; }
+    .kicker { font-size: 9.5px; font-weight: 700; letter-spacing: 1.4px; color: var(--accent); margin-bottom: 3px; }
+    h2 { margin: 0 0 10px; font-size: 16px; letter-spacing: -.4px; }
+
+    textarea {
+      width: 100%; height: 150px; resize: none; padding: 10px 12px;
+      border-radius: 9px; border: 1px solid #343a49; background: #111319;
+      color: var(--text); font: 12.5px/1.5 Inter, "Segoe UI", sans-serif; outline: none;
+    }
+    textarea:focus { border-color: var(--accent); }
+
+    .btn-row { display: flex; gap: 7px; margin-top: 9px; flex-wrap: wrap; }
+    .btn {
+      height: 36px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--panel-2); color: var(--text); font-size: 12.5px; font-weight: 650;
+      cursor: pointer; white-space: nowrap; transition: .14s;
+    }
+    .btn.sm { height: 28px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; }
+    .btn:hover:not(:disabled) { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #191224; font-weight: 750; flex: 1; }
+    .btn.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+    .btn:disabled { opacity: .48; cursor: not-allowed; }
+
+    .saved-list { display: flex; flex-direction: column; gap: 5px; flex: 1; min-height: 0; overflow-y: auto; }
+    .saved-row { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 8px; background: #13161d; border: 1px solid #262b36; font-size: 12px; }
+    .saved-row button.load { flex: 1; min-width: 0; border: 0; background: none; color: #dbe0ec; text-align: left; cursor: pointer; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .saved-row button.load:hover { color: var(--accent-text); }
+    .saved-row button.del { border: 0; background: none; color: #8c93a4; cursor: pointer; padding: 2px 5px; }
+    .saved-row button.del:hover { color: var(--err); }
+
+    .player-stage {
+      display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, .85fr);
+      gap: 14px; flex: 1; min-height: 0; overflow: hidden;
+    }
+    .video-card { display: flex; flex-direction: column; min-height: 0; }
+    .yt-wrap {
+      width: 100%; aspect-ratio: 16 / 9; max-height: 360px;
+      border-radius: 10px; overflow: hidden; background: #0a0c10; border: 1px solid #282d39;
+      position: relative;
+    }
+    #ytPlayer { width: 100%; height: 100%; }
+    .now-meta { margin-top: 10px; }
+    .now-meta strong { display: block; font-size: 15px; line-height: 1.3; }
+    .now-meta small { color: var(--muted); font-size: 12px; }
+
+    .controls { display: flex; align-items: center; gap: 7px; margin-top: 12px; flex-wrap: wrap; }
+    .queue-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+    .queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .queue-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
+
+    .track-item {
+      display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 9px;
+      background: #13161d; border: 1px solid #262b36; cursor: pointer; transition: .13s;
+    }
+    .track-item:hover { border-color: #3f4659; background: #191d27; }
+    .track-item.playing { border-color: var(--accent); background: var(--accent-soft); }
+    .track-item img { width: 52px; height: 32px; object-fit: cover; border-radius: 5px; background: #0c0e13; flex: none; }
+    .track-info { flex: 1; min-width: 0; }
+    .track-info strong { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .track-info small { display: block; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .track-del { border: 0; background: none; color: #8c93a4; cursor: pointer; font-size: 14px; padding: 2px 5px; flex: none; }
+    .track-del:hover { color: var(--err); }
+
+    .status-msg { margin-top: 8px; font-size: 11.5px; color: var(--accent-text); }
+    .err-msg { margin-top: 8px; font-size: 11.5px; color: var(--err); }
+    .empty { color: var(--muted); font-size: 12.5px; text-align: center; padding: 28px 12px; border: 1px dashed #2b303e; border-radius: 9px; }
+
+    @media (max-width: 1040px) {
+      body { overflow: auto; }
+      .workspace, .player-stage { grid-template-columns: 1fr; overflow: visible; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">▶</div>
+      <div>
+        <strong>BandLab <em>Local</em></strong>
+        <small>AUTO-PLAYER SETLIST JUKEBOX</small>
+      </div>
+    </div>
+    <nav class="nav-links">
+      <a class="nav-btn" href="http://localhost:5173">Practice Studio ↗</a>
+      <a class="nav-btn" href="http://localhost:5174">Production Workshop ↗</a>
+      <a class="nav-btn" href="http://localhost:5175">Media Downloader ↗</a>
+    </nav>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Column: Smart Setlist Input + Saved Setlists -->
+    <div class="col">
+      <section class="card">
+        <div class="kicker">01 / SMART LINEUP INPUT</div>
+        <h2>Type or paste song names</h2>
+        <textarea id="songInput" placeholder="One song per line, e.g.:
+1. Dakilang Katapatan Arnel De Pano
+2. Turn It Up Planetshakers
+3. Goodness of God
+4. Sia Snowman"></textarea>
+        <div class="btn-row">
+          <button id="playNowBtn" class="btn primary">▶ Find & Auto-Play</button>
+          <button id="appendBtn" class="btn">+ Add to Queue</button>
+        </div>
+        <div id="statusMsg" class="status-msg" style="display:none"></div>
+        <div id="errMsg" class="err-msg" style="display:none"></div>
+      </section>
+
+      <section class="card" style="flex:1;display:flex;flex-direction:column;min-height:0">
+        <div class="queue-head">
+          <div>
+            <div class="kicker">02 / SAVED SETLISTS</div>
+            <h2 style="margin:0">Practice lineups</h2>
+          </div>
+          <button id="saveSetlistBtn" class="btn sm">Save Current</button>
+        </div>
+        <div id="savedList" class="saved-list">
+          <div class="empty">No saved setlists yet.</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Right Column: Official YouTube Auto-Player + Queue -->
+    <div class="player-stage">
+      <section class="card video-card">
+        <div class="kicker">03 / OFFICIAL YOUTUBE AUTO-PLAYER</div>
+        <h2>Now Playing</h2>
+        <div class="yt-wrap"><div id="ytPlayer"></div></div>
+        <div class="now-meta">
+          <strong id="nowTitle">Ready — paste song names on the left!</strong>
+          <small id="nowChannel">Plays automatically track-by-track using your browser's YouTube session (zero ads with YT Premium).</small>
+        </div>
+        <div class="controls">
+          <button id="prevBtn" class="btn">⏮ Prev</button>
+          <button id="toggleBtn" class="btn primary" style="flex:0 1 130px">⏯ Play / Pause</button>
+          <button id="nextBtn" class="btn">Next ⏭</button>
+          <button id="shuffleBtn" class="btn">🔀 Shuffle</button>
+          <button id="repeatBtn" class="btn active">🔁 Repeat All</button>
+        </div>
+      </section>
+
+      <section class="card queue-card">
+        <div class="queue-head">
+          <div>
+            <div class="kicker">04 / UP NEXT</div>
+            <h2 id="queueHeading" style="margin:0">Queue (0)</h2>
+          </div>
+          <button id="clearQueueBtn" class="btn sm">Clear</button>
+        </div>
+        <div id="queueList" class="queue-list">
+          <div class="empty">Your auto-play queue is empty.</div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    let queue = [];
+    let currentIndex = -1;
+    let shuffle = false;
+    let repeatAll = true;
+    let ytPlayer = null;
+    let ytReady = false;
+    let pendingVideoId = null;
+
+    window.onYouTubeIframeAPIReady = function () {
+      ytPlayer = new YT.Player('ytPlayer', {
+        width: '100%',
+        height: '100%',
+        playerVars: { autoplay: 1, rel: 0, modestbranding: 1 },
+        events: {
+          onReady: () => {
+            ytReady = true;
+            if (pendingVideoId) {
+              ytPlayer.loadVideoById(pendingVideoId);
+              pendingVideoId = null;
+            }
+          },
+          onStateChange: e => {
+            // YT.PlayerState.ENDED === 0 -> Auto-advance to next song!
+            if (e.data === 0) playNext();
+          },
+          onError: () => {
+            // Skip unembeddable video automatically so the setlist never stalls
+            setTimeout(() => playNext(), 900);
+          },
+        },
+      });
+    };
+
+    function fmtDur(sec) {
+      if (!sec) return '';
+      return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    }
+
+    function setMsg(text, isErr = false) {
+      $('statusMsg').style.display = !isErr && text ? '' : 'none';
+      $('errMsg').style.display = isErr && text ? '' : 'none';
+      if (isErr) $('errMsg').textContent = text;
+      else $('statusMsg').textContent = text;
+    }
+
+    function renderQueue() {
+      $('queueHeading').textContent = `Queue (${queue.length})`;
+      const el = $('queueList');
+      if (!queue.length) {
+        el.innerHTML = '<div class="empty">Your auto-play queue is empty.</div>';
+        return;
+      }
+      el.innerHTML = queue.map((t, i) => `
+        <div class="track-item ${i === currentIndex ? 'playing' : ''}" data-idx="${i}">
+          <img src="${t.thumbnail}" alt="" />
+          <div class="track-info">
+            <strong title="${t.title}">${i + 1}. ${t.title}</strong>
+            <small>${t.channel || 'YouTube'}${t.duration ? ' · ' + fmtDur(t.duration) : ''}</small>
+          </div>
+          <button class="track-del" data-del="${i}" title="Remove">×</button>
+        </div>
+      `).join('');
+    }
+
+    function playAt(index) {
+      if (!queue.length || index < 0 || index >= queue.length) return;
+      currentIndex = index;
+      const track = queue[index];
+      $('nowTitle').textContent = track.title;
+      $('nowChannel').textContent = `${track.channel || 'YouTube'}${track.duration ? ' · ' + fmtDur(track.duration) : ''} · Track ${index + 1} of ${queue.length}`;
+      renderQueue();
+      if (ytReady && ytPlayer) ytPlayer.loadVideoById(track.video_id);
+      else pendingVideoId = track.video_id;
+    }
+
+    function playNext() {
+      if (!queue.length) return;
+      if (shuffle && queue.length > 1) {
+        let next = currentIndex;
+        while (next === currentIndex) next = Math.floor(Math.random() * queue.length);
+        playAt(next);
+        return;
+      }
+      if (currentIndex + 1 < queue.length) playAt(currentIndex + 1);
+      else if (repeatAll) playAt(0);
+    }
+
+    function playPrev() {
+      if (!queue.length) return;
+      if (currentIndex > 0) playAt(currentIndex - 1);
+      else if (repeatAll) playAt(queue.length - 1);
+    }
+
+    async function resolveAndQueue(replace) {
+      const lines = $('songInput').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      if (!lines.length) { setMsg('Type or paste at least one song name first.', true); return; }
+      setMsg(`Searching ${lines.length} song${lines.length > 1 ? 's' : ''} on YouTube…`);
+      $('playNowBtn').disabled = true;
+      $('appendBtn').disabled = true;
+      try {
+        const res = await fetch('/api/resolve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ queries: lines }),
+        });
+        const tracks = await res.json();
+        if (!res.ok) throw new Error(tracks.detail || 'Search failed');
+        const found = tracks.filter(t => t.video_id);
+        if (!found.length) throw new Error('No matching songs found.');
+        if (replace) {
+          queue = found;
+          playAt(0);
+        } else {
+          const wasEmpty = queue.length === 0;
+          queue = [...queue, ...found];
+          if (wasEmpty) playAt(0);
+          else renderQueue();
+        }
+        $('songInput').value = '';
+        setMsg(`Loaded ${found.length} of ${lines.length} song(s) into Auto-Player!`);
+      } catch (e) {
+        setMsg(e.message, true);
+      } finally {
+        $('playNowBtn').disabled = false;
+        $('appendBtn').disabled = false;
+      }
+    }
+
+    $('playNowBtn').addEventListener('click', () => resolveAndQueue(true));
+    $('appendBtn').addEventListener('click', () => resolveAndQueue(false));
+    $('nextBtn').addEventListener('click', playNext);
+    $('prevBtn').addEventListener('click', playPrev);
+    $('toggleBtn').addEventListener('click', () => {
+      if (!ytReady || !ytPlayer) return;
+      const st = ytPlayer.getPlayerState();
+      if (st === 1) ytPlayer.pauseVideo();
+      else ytPlayer.playVideo();
+    });
+    $('shuffleBtn').addEventListener('click', () => {
+      shuffle = !shuffle;
+      $('shuffleBtn').classList.toggle('active', shuffle);
+    });
+    $('repeatBtn').addEventListener('click', () => {
+      repeatAll = !repeatAll;
+      $('repeatBtn').classList.toggle('active', repeatAll);
+    });
+    $('clearQueueBtn').addEventListener('click', () => {
+      queue = [];
+      currentIndex = -1;
+      if (ytReady && ytPlayer) ytPlayer.stopVideo();
+      $('nowTitle').textContent = 'Queue cleared.';
+      $('nowChannel').textContent = 'Paste song names on the left to start again.';
+      renderQueue();
+    });
+
+    $('queueList').addEventListener('click', e => {
+      const del = e.target.closest('button[data-del]');
+      if (del) {
+        e.stopPropagation();
+        const idx = Number(del.dataset.del);
+        queue.splice(idx, 1);
+        if (idx === currentIndex) {
+          if (queue.length) playAt(Math.min(idx, queue.length - 1));
+          else currentIndex = -1;
+        } else if (idx < currentIndex) currentIndex--;
+        renderQueue();
+        return;
+      }
+      const row = e.target.closest('.track-item[data-idx]');
+      if (row) playAt(Number(row.dataset.idx));
+    });
+
+    async function loadSetlists() {
+      try {
+        const res = await fetch('/api/setlists');
+        const list = await res.json();
+        const box = $('savedList');
+        if (!list.length) {
+          box.innerHTML = '<div class="empty">No saved setlists yet.</div>';
+          return;
+        }
+        box.innerHTML = list.map(s => `
+          <div class="saved-row">
+            <button class="load" data-id="${s.id}" title="Load ${s.name}">${s.name} (${s.tracks.length})</button>
+            <button class="del" data-del-sl="${s.id}" title="Delete">×</button>
+          </div>
+        `).join('');
+        box._data = list;
+      } catch { /* ignore */ }
+    }
+
+    $('saveSetlistBtn').addEventListener('click', async () => {
+      if (!queue.length) { setMsg('Add songs to the queue before saving a setlist.', true); return; }
+      const name = prompt('Setlist name (e.g. Sunday Worship Lineup):');
+      if (!name || !name.trim()) return;
+      await fetch('/api/setlists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim(), tracks: queue }),
+      });
+      await loadSetlists();
+      setMsg(`Saved setlist "${name.trim()}"!`);
+    });
+
+    $('savedList').addEventListener('click', async e => {
+      const del = e.target.closest('button[data-del-sl]');
+      if (del) {
+        await fetch('/api/setlists/' + encodeURIComponent(del.dataset.delSl), { method: 'DELETE' });
+        await loadSetlists();
+        return;
+      }
+      const load = e.target.closest('button.load[data-id]');
+      if (load) {
+        const sl = ($('savedList')._data || []).find(s => s.id === load.dataset.id);
+        if (sl && sl.tracks?.length) {
+          queue = [...sl.tracks];
+          playAt(0);
+          setMsg(`Loaded setlist "${sl.name}"!`);
+        }
+      }
+    });
+
+    loadSetlists();
+  </script>
+</body>
+</html>
