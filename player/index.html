@@ -1166,7 +1166,7 @@
     });
     $('pickerConfirmBtn').addEventListener('click', () => {
       const chosenTracks = pickerState.selected.filter(Boolean);
-      const seenIds = new Set(pickerState.replace ? [] : queue.map(t => t.video_id));
+      const seenIds = new Set(queue.map(t => t.video_id));
       const fresh = [];
       for (const t of chosenTracks) {
         if (t.video_id && !seenIds.has(t.video_id)) {
@@ -1177,19 +1177,20 @@
       closePickerModal();
       if (!fresh.length) {
         setMsg('All selected songs are already in the queue.', true);
+        showToast('Already in Queue', 'Selected song(s) are already in your current queue.', 'warn', { duration: 3000 });
         return;
       }
+      const startIdx = queue.length;
+      queue = [...queue, ...fresh];
       if (pickerState.replace) {
-        queue = fresh;
-        playAt(0);
+        playAt(startIdx);
       } else {
-        const wasEmpty = queue.length === 0;
-        queue = [...queue, ...fresh];
-        if (wasEmpty) playAt(0);
+        if (currentIndex === -1) playAt(0);
         else renderQueue();
+        showToast(`➕ Added ${fresh.length} track(s) to Queue`, 'Your saved setlist stays unchanged unless you click Save Current.', 'ok', { duration: 3500 });
       }
       $('songInput').value = '';
-      setMsg(`Loaded ${fresh.length} chosen song(s) into Auto-Player!`);
+      setMsg(`Added ${fresh.length} chosen song(s) to Queue (${queue.length} total)!`);
     });
 
     async function resolveAndQueue(replace) {
@@ -1214,6 +1215,7 @@
           selected: groups.map(g => g.candidates?.[0] || null),
         };
         $('pickerModalSub').textContent = `Pick the exact version for each of your ${groups.length} song(s)`;
+        $('pickerConfirmBtn').textContent = replace ? '▶ Add & Play Selected' : '+ Add Selected to Queue';
         renderPickerModal();
         $('pickerModalBackdrop').classList.add('show');
         setMsg('');
