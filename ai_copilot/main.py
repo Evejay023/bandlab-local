@@ -253,17 +253,21 @@ def _ensure_ollama_running() -> None:
     if not exe:
         return
     try:
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        flags = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        )
         subprocess.Popen(
             [exe, "serve"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            creationflags=creationflags,
+            creationflags=flags,
         )
-        for _ in range(15):
-            time.sleep(0.35)
+        for _ in range(25):
+            time.sleep(0.4)
             try:
-                with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=1.0):
+                with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=1.5):
                     return
             except Exception:
                 continue
@@ -295,7 +299,7 @@ def _ask_ollama_sync(prompt: str, history: list[dict[str, str]], current_app: st
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=45) as resp:
+        with urllib.request.urlopen(req, timeout=75) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             text = (data.get("message", {}).get("content") or "").strip()
             if text:
