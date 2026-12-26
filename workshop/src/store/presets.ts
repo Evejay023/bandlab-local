@@ -1,0 +1,426 @@
+import { DRUM_LANES, getInstrumentById } from '../audio/InstrumentCatalog'
+import type { DrumPattern, MasterFX, PianoNote, TrackFX, WorkshopProject, WorkshopTrack } from '../audio/types'
+
+export const DEFAULT_TRACK_FX: TrackFX = {
+  eqLow: 0,
+  eqMid: 0,
+  eqHigh: 0,
+  filterFreq: 18000,
+  filterQ: 0.7,
+  distortion: 0,
+  chorus: 0,
+  delayWet: 0,
+  delayTime: '8n',
+  delayFeedback: 0.3,
+  reverbWet: 0.12,
+  reverbDecay: 1.8,
+  compThreshold: -18,
+  bypass: false,
+}
+
+export const DEFAULT_MASTER_FX: MasterFX = {
+  volume: 1.0,
+  eqLow: 0,
+  eqMid: 0,
+  eqHigh: 0,
+  reverbWet: 0.05,
+  compThreshold: -14,
+  limiterDb: -1.0,
+}
+
+export function createEmptyDrumPattern(): DrumPattern {
+  return DRUM_LANES.reduce((acc, lane) => {
+    acc[lane.id] = Array(16).fill(false)
+    return acc
+  }, {} as DrumPattern)
+}
+
+function steps(indices: number[]): boolean[] {
+  const arr = Array(16).fill(false)
+  indices.forEach(i => { if (i >= 0 && i < 16) arr[i] = true })
+  return arr
+}
+
+function note(noteName: string, step: number, durationSteps = 4, velocity = 0.82): PianoNote {
+  return {
+    id: `${noteName}-${step}-${Math.random().toString(36).slice(2, 7)}`,
+    note: noteName,
+    step,
+    durationSteps,
+    velocity,
+  }
+}
+
+export function createBlankTrack(instrumentId: string): WorkshopTrack {
+  const inst = getInstrumentById(instrumentId)
+  return {
+    id: `trk-${Math.random().toString(36).slice(2, 8)}`,
+    name: inst.name,
+    instrumentId: inst.id,
+    color: inst.color,
+    volume: 0.9,
+    pan: 0,
+    muted: false,
+    solo: false,
+    notes: [],
+    drumPattern: createEmptyDrumPattern(),
+    fx: { ...DEFAULT_TRACK_FX },
+  }
+}
+
+export const STARTER_PROJECTS: WorkshopProject[] = [
+  {
+    id: 'soul-hiphop-love',
+    name: 'Soul Hip-Hop Anthem (Where Is The Love Vibe)',
+    bpm: 94,
+    bars: 4,
+    masterFx: { ...DEFAULT_MASTER_FX, eqLow: 1.5, eqHigh: 1, reverbWet: 0.08 },
+    tracks: [
+      {
+        id: 'wl-drums',
+        name: 'TR-808 Drum Machine',
+        instrumentId: 'drum_tr808',
+        color: '#f6a66a',
+        volume: 0.96,
+        pan: 0,
+        muted: false,
+        solo: false,
+        notes: [],
+        drumPattern: {
+          kick: steps([0, 6, 10, 14]),
+          snare: steps([4, 12]),
+          clap: steps([4, 12]),
+          'hihat-closed': steps([0, 2, 4, 6, 8, 10, 12, 14]),
+          'hihat-open': steps([14]),
+          tom: steps([]),
+          rim: steps([7, 15]),
+          crash: steps([0]),
+        },
+        fx: { ...DEFAULT_TRACK_FX, eqLow: 2, reverbWet: 0.08 },
+      },
+      {
+        id: 'wl-piano',
+        name: 'Acoustic Grand Piano',
+        instrumentId: 'acoustic_grand_piano',
+        color: '#78adf5',
+        volume: 0.88,
+        pan: -0.15,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          // Bar 1: F major (rhythmic soul stabs)
+          note('F3', 0, 6, 0.82), note('A3', 0, 6, 0.78), note('C4', 0, 6, 0.78), note('F4', 0, 6, 0.75),
+          note('F3', 6, 4, 0.74), note('A3', 6, 4, 0.72), note('C4', 6, 4, 0.72),
+          note('F3', 10, 6, 0.78), note('A3', 10, 6, 0.74), note('C4', 10, 6, 0.74), note('E4', 12, 4, 0.72),
+          // Bar 2: C major
+          note('E3', 16, 6, 0.82), note('G3', 16, 6, 0.78), note('C4', 16, 6, 0.78), note('E4', 16, 6, 0.75),
+          note('E3', 22, 4, 0.74), note('G3', 22, 4, 0.72), note('C4', 22, 4, 0.72),
+          note('E3', 26, 6, 0.78), note('G3', 26, 6, 0.74), note('C4', 26, 6, 0.74), note('D4', 28, 4, 0.72),
+          // Bar 3: D minor 7
+          note('D3', 32, 6, 0.82), note('F3', 32, 6, 0.78), note('A3', 32, 6, 0.78), note('C4', 32, 6, 0.75),
+          note('D3', 38, 4, 0.74), note('F3', 38, 4, 0.72), note('A3', 38, 4, 0.72),
+          note('D3', 42, 6, 0.78), note('F3', 42, 6, 0.74), note('A3', 42, 6, 0.74), note('C4', 44, 4, 0.72),
+          // Bar 4: Bb major 7 (A#2 D3 F3 A3)
+          note('A#2', 48, 6, 0.82), note('D3', 48, 6, 0.78), note('F3', 48, 6, 0.78), note('A3', 48, 6, 0.75),
+          note('A#2', 54, 4, 0.74), note('D3', 54, 4, 0.72), note('F3', 54, 4, 0.72),
+          note('A#2', 58, 6, 0.78), note('D3', 58, 6, 0.74), note('F3', 58, 6, 0.74), note('G3', 60, 4, 0.72),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, reverbWet: 0.28, eqHigh: 1 },
+      },
+      {
+        id: 'wl-strings',
+        name: 'Orchestral Strings',
+        instrumentId: 'string_ensemble_1',
+        color: '#c084fc',
+        volume: 0.72,
+        pan: 0.12,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          // Soaring emotional soul hook melody
+          note('A4', 0, 8, 0.76), note('C5', 8, 4, 0.78), note('A4', 12, 4, 0.74),
+          note('G4', 16, 8, 0.76), note('C5', 24, 4, 0.78), note('G4', 28, 4, 0.74),
+          note('F4', 32, 6, 0.76), note('A4', 38, 6, 0.78), note('C5', 44, 4, 0.8),
+          note('A#4', 48, 8, 0.78), note('A4', 56, 4, 0.74), note('G4', 60, 4, 0.72),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, reverbWet: 0.45, chorus: 0.3, filterFreq: 9000 },
+      },
+      {
+        id: 'wl-bass',
+        name: 'Finger Electric Bass',
+        instrumentId: 'electric_bass_finger',
+        color: '#56c9b3',
+        volume: 0.94,
+        pan: 0,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          note('F2', 0, 5, 0.9), note('F2', 6, 3, 0.84), note('C3', 10, 4, 0.86), note('F2', 14, 2, 0.82),
+          note('C2', 16, 5, 0.9), note('C2', 22, 3, 0.84), note('G2', 26, 4, 0.86), note('C2', 30, 2, 0.82),
+          note('D2', 32, 5, 0.9), note('D2', 38, 3, 0.84), note('A2', 42, 4, 0.86), note('D2', 46, 2, 0.82),
+          note('A#1', 48, 5, 0.9), note('A#1', 54, 3, 0.84), note('F2', 58, 4, 0.86), note('C2', 62, 2, 0.82),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, eqLow: 3.5, reverbWet: 0.02 },
+      },
+      {
+        id: 'wl-guitar',
+        name: 'Clean Electric Guitar',
+        instrumentId: 'electric_guitar_clean',
+        color: '#fb7185',
+        volume: 0.72,
+        pan: 0.25,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          note('C4', 4, 2, 0.72), note('F4', 6, 2, 0.75), note('A4', 12, 4, 0.74),
+          note('G4', 20, 2, 0.72), note('E4', 22, 2, 0.74), note('C4', 28, 4, 0.72),
+          note('A4', 36, 2, 0.72), note('F4', 38, 2, 0.74), note('D4', 44, 4, 0.72),
+          note('F4', 52, 2, 0.72), note('D4', 54, 2, 0.74), note('A#3', 60, 4, 0.72),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, delayWet: 0.24, delayTime: '8n.', reverbWet: 0.28 },
+      },
+    ],
+  },
+  {
+    id: 'lofi-chill',
+    name: 'Lo-Fi Chill Beat',
+    bpm: 88,
+    bars: 4,
+    masterFx: { ...DEFAULT_MASTER_FX },
+    tracks: [
+      {
+        id: 'trk-drums',
+        name: 'TR-808 Drum Machine',
+        instrumentId: 'drum_tr808',
+        color: '#f6a66a',
+        volume: 0.95,
+        pan: 0,
+        muted: false,
+        solo: false,
+        notes: [],
+        drumPattern: {
+          kick: steps([0, 7, 10]),
+          snare: steps([4, 12]),
+          clap: steps([12]),
+          'hihat-closed': steps([0, 2, 4, 6, 8, 10, 12, 14]),
+          'hihat-open': steps([14]),
+          tom: steps([]),
+          rim: steps([3, 11]),
+          crash: steps([0]),
+        },
+        fx: { ...DEFAULT_TRACK_FX, filterFreq: 9500, reverbWet: 0.08 },
+      },
+      {
+        id: 'trk-rhodes',
+        name: 'Rhodes Electric Piano',
+        instrumentId: 'electric_piano_1',
+        color: '#818cf8',
+        volume: 0.85,
+        pan: -0.15,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          // Bar 1: Dm9
+          note('D4', 0, 14, 0.72), note('F4', 0, 14, 0.7), note('A4', 0, 14, 0.68), note('C5', 0, 14, 0.65),
+          // Bar 2: G13
+          note('G3', 16, 14, 0.72), note('F4', 16, 14, 0.68), note('B4', 16, 14, 0.66), note('E5', 16, 14, 0.64),
+          // Bar 3: Cmaj9
+          note('C4', 32, 14, 0.74), note('E4', 32, 14, 0.7), note('G4', 32, 14, 0.68), note('B4', 32, 14, 0.65),
+          // Bar 4: A7
+          note('A3', 48, 14, 0.72), note('E4', 48, 14, 0.68), note('G4', 48, 14, 0.66), note('C#5', 48, 14, 0.62),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, chorus: 0.35, reverbWet: 0.32, filterFreq: 6800 },
+      },
+      {
+        id: 'trk-bass',
+        name: 'Finger Electric Bass',
+        instrumentId: 'electric_bass_finger',
+        color: '#56c9b3',
+        volume: 0.92,
+        pan: 0,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          note('D2', 0, 6, 0.88), note('D2', 7, 3, 0.8), note('A2', 10, 4, 0.82),
+          note('G2', 16, 6, 0.88), note('G2', 23, 3, 0.8), note('D2', 26, 4, 0.82),
+          note('C2', 32, 6, 0.88), note('C2', 39, 3, 0.8), note('G2', 42, 4, 0.82),
+          note('A2', 48, 6, 0.88), note('E2', 55, 3, 0.8), note('A2', 58, 4, 0.84),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, eqLow: 3, reverbWet: 0.02 },
+      },
+      {
+        id: 'trk-guitar',
+        name: 'Jazz Hollowbody Guitar',
+        instrumentId: 'electric_guitar_jazz',
+        color: '#ec4899',
+        volume: 0.75,
+        pan: 0.22,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          note('A4', 4, 4, 0.7), note('C5', 8, 4, 0.72), note('E5', 12, 4, 0.75),
+          note('D5', 20, 6, 0.72), note('B4', 28, 4, 0.68),
+          note('G4', 36, 4, 0.7), note('B4', 40, 4, 0.72), note('D5', 44, 4, 0.75),
+          note('C#5', 52, 6, 0.72), note('A4', 60, 4, 0.7),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, delayWet: 0.25, delayTime: '8n.', reverbWet: 0.28 },
+      },
+    ],
+  },
+  {
+    id: 'neo-soul-band',
+    name: 'Neo-Soul Band Groove',
+    bpm: 96,
+    bars: 4,
+    masterFx: { ...DEFAULT_MASTER_FX },
+    tracks: [
+      {
+        id: 'ns-drums',
+        name: 'LinnDrum Vintage Kit',
+        instrumentId: 'drum_linndrum',
+        color: '#fb923c',
+        volume: 0.95,
+        pan: 0,
+        muted: false,
+        solo: false,
+        notes: [],
+        drumPattern: {
+          kick: steps([0, 6, 8, 14]),
+          snare: steps([4, 12]),
+          clap: steps([4, 12]),
+          'hihat-closed': steps([0, 2, 4, 6, 8, 10, 12, 14]),
+          'hihat-open': steps([10]),
+          tom: steps([15]),
+          rim: steps([]),
+          crash: steps([0]),
+        },
+        fx: { ...DEFAULT_TRACK_FX, compThreshold: -22, reverbWet: 0.1 },
+      },
+      {
+        id: 'ns-piano',
+        name: 'Acoustic Grand Piano',
+        instrumentId: 'acoustic_grand_piano',
+        color: '#78adf5',
+        volume: 0.85,
+        pan: -0.1,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          note('F3', 0, 8, 0.76), note('A3', 0, 8, 0.74), note('C4', 0, 8, 0.74), note('E4', 0, 8, 0.72),
+          note('E3', 16, 8, 0.76), note('G3', 16, 8, 0.74), note('B3', 16, 8, 0.74), note('D4', 16, 8, 0.72),
+          note('D3', 32, 8, 0.76), note('F3', 32, 8, 0.74), note('A3', 32, 8, 0.74), note('C4', 32, 8, 0.72),
+          note('C3', 48, 12, 0.78), note('G3', 48, 12, 0.75), note('B3', 48, 12, 0.74), note('E4', 48, 12, 0.72),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, reverbWet: 0.25 },
+      },
+      {
+        id: 'ns-brass',
+        name: 'Brass Section',
+        instrumentId: 'brass_section',
+        color: '#fcd34d',
+        volume: 0.72,
+        pan: 0.2,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          note('A4', 12, 4, 0.78), note('G4', 28, 4, 0.76), note('F4', 44, 4, 0.78), note('E4', 56, 6, 0.8),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, reverbWet: 0.3, eqHigh: 2 },
+      },
+      {
+        id: 'ns-bass',
+        name: 'Funk Slap Bass',
+        instrumentId: 'slap_bass_1',
+        color: '#10b981',
+        volume: 0.9,
+        pan: 0,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          note('F2', 0, 4, 0.9), note('F2', 6, 2, 0.85), note('C3', 10, 2, 0.85),
+          note('E2', 16, 4, 0.9), note('E2', 22, 2, 0.85), note('B2', 26, 2, 0.85),
+          note('D2', 32, 4, 0.9), note('D2', 38, 2, 0.85), note('A2', 42, 2, 0.85),
+          note('C2', 48, 6, 0.9), note('G2', 58, 4, 0.85),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, eqLow: 2, reverbWet: 0.04 },
+      },
+    ],
+  },
+  {
+    id: 'synthwave-anthem',
+    name: 'Synthwave Anthem',
+    bpm: 118,
+    bars: 4,
+    masterFx: { ...DEFAULT_MASTER_FX, reverbWet: 0.1 },
+    tracks: [
+      {
+        id: 'sw-drums',
+        name: 'TR-808 Drum Machine',
+        instrumentId: 'drum_tr808',
+        color: '#f6a66a',
+        volume: 0.95,
+        pan: 0,
+        muted: false,
+        solo: false,
+        notes: [],
+        drumPattern: {
+          kick: steps([0, 4, 8, 12]),
+          snare: steps([4, 12]),
+          clap: steps([4, 12]),
+          'hihat-closed': steps([2, 6, 10, 14]),
+          'hihat-open': steps([14]),
+          tom: steps([13, 15]),
+          rim: steps([]),
+          crash: steps([0]),
+        },
+        fx: { ...DEFAULT_TRACK_FX, reverbWet: 0.18 },
+      },
+      {
+        id: 'sw-bass',
+        name: '808 Sub Synth Bass',
+        instrumentId: 'synth_bass_2',
+        color: '#6ee7b7',
+        volume: 0.88,
+        pan: 0,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          note('A1', 0, 2, 0.9), note('A1', 4, 2, 0.88), note('A1', 8, 2, 0.9), note('A1', 12, 2, 0.88),
+          note('F1', 16, 2, 0.9), note('F1', 20, 2, 0.88), note('F1', 24, 2, 0.9), note('F1', 28, 2, 0.88),
+          note('C2', 32, 2, 0.9), note('C2', 36, 2, 0.88), note('C2', 40, 2, 0.9), note('C2', 44, 2, 0.88),
+          note('G1', 48, 2, 0.9), note('G1', 52, 2, 0.88), note('G1', 56, 2, 0.9), note('G1', 60, 2, 0.88),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, filterFreq: 1800, distortion: 0.15, reverbWet: 0 },
+      },
+      {
+        id: 'sw-lead',
+        name: 'Pro Analog PolySynth',
+        instrumentId: 'tone_analog_lead',
+        color: '#f472b6',
+        volume: 0.72,
+        pan: 0.12,
+        muted: false,
+        solo: false,
+        drumPattern: createEmptyDrumPattern(),
+        notes: [
+          note('A4', 0, 4, 0.8), note('C5', 4, 4, 0.82), note('E5', 8, 6, 0.85),
+          note('F5', 16, 4, 0.82), note('E5', 20, 4, 0.8), note('C5', 24, 6, 0.82),
+          note('G5', 32, 6, 0.85), note('E5', 40, 6, 0.8),
+          note('D5', 48, 6, 0.82), note('B4', 56, 6, 0.78),
+        ],
+        fx: { ...DEFAULT_TRACK_FX, chorus: 0.45, delayWet: 0.35, delayTime: '8n', reverbWet: 0.4 },
+      },
+    ],
+  },
+]

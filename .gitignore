@@ -1,0 +1,37 @@
+# Python
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/storage/
+backend/models_cache/
+backend/library_config.json
+downloader/__pycache__/
+downloader/**/__pycache__/
+*.pyc
+*.pyo
+
+# Large media & AI model weights
+*.wav
+*.mp3
+*.mp4
+*.m4a
+*.mov
+*.mkv
+*.flac
+*.ogg
+*.webm
+*.ckpt
+*.pth
+*.onnx
+
+# Node / Frontend / Workshop
+frontend/node_modules/
+frontend/dist/
+workshop/node_modules/
+workshop/dist/
+.env
+.env.local
+
+# OS / IDE
+.DS_Store
+Thumbs.db

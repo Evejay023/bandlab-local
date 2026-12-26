@@ -1,0 +1,47 @@
+PROPRIETARY SOURCE-AVAILABLE LICENSE — ALL RIGHTS RESERVED
+
+Copyright (c) 2026 Evejay Madamay. All Rights Reserved.
+
+NOTICE: This repository and all of its source code, architecture, UI designs,
+scripts, configuration files, and documentation ("the Software") are the
+exclusive intellectual property of the Copyright Holder.
+
+1. PERMITTED USE (STRICTLY PERSONAL & NON-COMMERCIAL)
+   You may view this repository for personal learning or private, non-commercial
+   reference ONLY if explicitly granted access by the Copyright Holder.
+
+2. STRICT PROHIBITIONS
+   Without prior, express, written permission signed by the Copyright Holder,
+   you are STRICTLY PROHIBITED from:
+   a) Selling, reselling, licensing, sublicensing, renting, leasing, or
+      monetizing the Software or any portion of it in any form;
+   b) Copying, cloning, duplicating, re-uploading, or redistributing the
+      Software (in whole or in part) to any public or private repository,
+      website, marketplace, or third party;
+   c) Modifying, adapting, rebranding, or creating derivative works from the
+      Software for commercial use, distribution, or resale;
+   d) Removing, obscuring, or altering any copyright, authorship, or legal
+      notices contained in the Software;
+   e) Using the Software for unlawful, abusive, or malicious purposes.
+
+3. LEGAL PROTECTION & ENFORCEMENT
+   This Software is protected under applicable domestic and international
+   copyright and intellectual property laws, including the Intellectual Property
+   Code of the Philippines (Republic Act No. 8293), the Berne Convention for
+   the Protection of Literary and Artistic Works, and the Digital Millennium
+   Copyright Act (DMCA). Unauthorized copying, modification, redistribution, or
+   commercial exploitation constitutes copyright infringement and may result in
+   DMCA takedowns, civil liability for damages, injunctive relief, and/or
+   criminal prosecution under applicable law.
+
+4. THIRD-PARTY OPEN-SOURCE DEPENDENCIES
+   This Software integrates third-party open-source libraries (such as FastAPI,
+   React, PyTorch, Demucs, audio-separator, Tone.js, smplr, FFmpeg, and yt-dlp),
+   each governed by its own respective open-source license. Nothing in this
+   License restricts your rights under those third-party licenses independently
+   of this Software.
+
+5. NO WARRANTY
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
