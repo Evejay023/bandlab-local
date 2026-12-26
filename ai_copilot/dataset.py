@@ -22,6 +22,7 @@ INTENTS: list[str] = [
     "player_control",
     "downloader_queue",
     "navigate_app",
+    "general_chat",
 ]
 
 # Core curated Taglish + English training examples per intent
@@ -276,8 +277,35 @@ SEED_EXAMPLES: dict[str, list[str]] = {
         "open downloader",
         "punta sa auto player",
         "open auto player",
+    ],
+    "general_chat": [
+        "hi",
+        "hi?",
+        "hello",
+        "hey",
+        "kamusta",
+        "kumusta ka",
+        "good morning",
+        "good evening",
+        "sino ka",
         "ano kaya mong gawin",
         "help me",
+        "pwede ba magtanong",
+        "may tanong ako",
+        "ano chords ng dakilang katapatan",
+        "what are the chords of goodness of god",
+        "pano mag eq ng vocals",
+        "paano mag mix ng drums at bass",
+        "ano magandang worship lineup sa sunday",
+        "explain compression in audio mixing",
+        "bakit parang muddy yung mix ko",
+        "ano ibig sabihin ng bpm at key",
+        "tips para sa guitar practice",
+        "paano gumawa ng magandang chord progression",
+        "sino kumanta ng where is the love",
+        "thank you",
+        "salamat",
+        "ang galing mo",
     ],
 }
 

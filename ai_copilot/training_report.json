@@ -3,10 +3,10 @@
   "device": "NVIDIA GeForce RTX 4050 Laptop GPU",
   "cuda_used": true,
   "epochs": 35,
-  "num_samples": 1768,
+  "num_samples": 1968,
   "user_taught_samples": 0,
-  "num_intents": 16,
+  "num_intents": 17,
   "val_accuracy_pct": 100.0,
-  "elapsed_sec": 6.39,
-  "model_size_kb": 3636.6
+  "elapsed_sec": 12.67,
+  "model_size_kb": 3876.1
 }

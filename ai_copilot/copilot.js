@@ -110,7 +110,7 @@
     </div>
     <div id="blChatPane" style="display:flex;flex-direction:column;flex:1;min-height:0">
       <div id="blAiChat" class="bl-ai-chat">
-        <div class="bl-msg ai">Kumusta! Ako ang local-trained **BandLab AI** mo (RTX 4050 GPU). Utusan mo lang ako sa Taglish o English — kaya kong mag-mute/solo ng stems, gumawa ng kanta/beat sa Workshop, mag-search ng songs, o mag-download!</div>
+        <div class="bl-msg ai">Kumusta! Ako ang local <b>BandLab AI</b> mo (<b>Qwen 2.5 3B</b> + <b>RTX 4050 Neural Command Brain</b>). Pwede ka magtanong ng kahit ano (chords, mixing, worship lineup, music theory) o utusan akong mag-mute/solo, gumawa ng beat, mag-search, o mag-download!</div>
       </div>
       <div class="bl-ai-chips">
         ${quickChips.map(c => `<button class="bl-chip" data-bl-chip="${c.replace(/"/g, '&quot;')}">${c}</button>`).join('')}
@@ -136,6 +136,7 @@
 
   const chatEl = drawer.querySelector('#blAiChat');
   const inputEl = drawer.querySelector('#blAiInput');
+  const chatHistory = [];
 
   function addMsg(role, text, metaHtml = '') {
     const div = document.createElement('div');
@@ -143,9 +144,11 @@
     div.innerHTML = text.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') + (metaHtml ? `<div class="bl-msg-meta">${metaHtml}</div>` : '');
     chatEl.appendChild(div);
     chatEl.scrollTop = chatEl.scrollHeight;
+    return div;
   }
 
   async function executeLocalBridge(cmd) {
+    if (cmd.action === 'general_chat') return true;
     if (cmd.action === 'navigate_app' && cmd.payload?.url) {
       window.open(cmd.payload.url, '_blank');
       return true;
@@ -166,15 +169,20 @@
     if (!prompt) return;
     addMsg('user', prompt);
     inputEl.value = '';
+    const thinkingEl = addMsg('ai', '⏳ Thinking on RTX 4050…');
     try {
       const res = await fetch(`${AI_BASE}/api/ai/command`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, current_app: CURRENT_APP }),
+        body: JSON.stringify({ prompt, current_app: CURRENT_APP, history: chatHistory.slice(-8) }),
       });
       const data = await res.json();
+      thinkingEl.remove();
       if (!res.ok) throw new Error(data.detail || 'AI error');
-      let meta = `<span>🧠 ${data.intent} (${Math.round((data.confidence || 0) * 100)}%)</span>`;
+      chatHistory.push({ role: 'user', content: prompt }, { role: 'assistant', content: data.reply || '' });
+      let meta = data.action === 'general_chat'
+        ? `<span>🤖 ${data.payload?.llm_model || 'qwen2.5:3b'} · Local LLM</span>`
+        : `<span>🧠 ${data.intent} (${Math.round((data.confidence || 0) * 100)}%)</span>`;
       if (data.cross_app && data.target_url) {
         meta += `<a class="bl-msg-link" href="${data.target_url}" target="_blank">Open ${data.target_app.toUpperCase()} ↗</a>`;
       } else {
@@ -182,6 +190,7 @@
       }
       addMsg('ai', data.reply || 'Done!', meta);
     } catch (e) {
+      thinkingEl.remove();
       addMsg('ai', 'Hindi ma-reach ang BandLab AI Brain (:5177). Siguraduhing naka-run ang start_ai.bat o start.bat!');
     }
   }

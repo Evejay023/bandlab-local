@@ -10,6 +10,7 @@ import json
 import pickle
 import re
 import time
+import urllib.request
 import uuid
 from collections import defaultdict
 from pathlib import Path
@@ -219,8 +220,62 @@ def _extract_instrument_id(text: str) -> tuple[str, str]:
 
 
 class CommandRequest(BaseModel):
-    prompt: str = Field(min_length=1, max_length=500)
+    prompt: str = Field(min_length=1, max_length=1500)
     current_app: str = "player"
+    history: list[dict[str, str]] = Field(default_factory=list)
+
+
+OLLAMA_URL = "http://127.0.0.1:11434"
+OLLAMA_MODEL = "qwen2.5:3b"
+
+BANDLAB_SYSTEM_PROMPT = (
+    "You are BandLab Local AI, a friendly, smart Filipino-English (Taglish) musician, audio engineer, "
+    "worship leader, and music producer assistant running locally on the user's NVIDIA RTX 4050.\n"
+    "You live inside the BandLab Local 4-app suite:\n"
+    "1. Practice Studio (:5173): AI stem separation (Ultra Deep 14-stem, Pro 7-stem, 6-stem, 4-stem), mute/solo/volume, A-B loop, presets.\n"
+    "2. Production Workshop (:5174): 57+ instruments, Drum Machine, Piano Roll, FX rack, WAV export.\n"
+    "3. Media Downloader (:5175): Zero-ads batch MP3/MP4 downloader to Desktop\\Music.\n"
+    "4. Auto-Player & AI DJ (:5176): YouTube IFrame jukebox, screenshot OCR, live charts, artist catalog search.\n"
+    "Answer questions naturally, concisely, and helpfully in friendly Taglish or English matching the user's language. "
+    "You can answer anything: music theory, song chords, worship setlists, mixing/EQ tips, practice advice, or casual chat."
+)
+
+
+def _ask_ollama_sync(prompt: str, history: list[dict[str, str]], current_app: str) -> tuple[str, str]:
+    messages = [{"role": "system", "content": f"{BANDLAB_SYSTEM_PROMPT}\nUser is currently in app: {current_app}."}]
+    for h in history[-8:]:
+        role = h.get("role")
+        content = (h.get("content") or "").strip()
+        if role in ("user", "assistant") and content:
+            messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": prompt})
+
+    body = json.dumps({
+        "model": OLLAMA_MODEL,
+        "messages": messages,
+        "stream": False,
+        "options": {"temperature": 0.7, "num_predict": 320},
+    }).encode("utf-8")
+
+    req = urllib.request.Request(
+        f"{OLLAMA_URL}/api/chat",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=45) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            text = (data.get("message", {}).get("content") or "").strip()
+            if text:
+                return text, OLLAMA_MODEL
+    except Exception:
+        pass
+    return (
+        "Kumusta! Pwede mo akong tanungin ng kahit ano about music, chords, mixing, o utusan sa BandLab Local. "
+        "(Note: mukhang naglo-load pa o offline si Ollama `qwen2.5:3b` — siguraduhing tapos na ang download at bukas si Ollama!)",
+        "fallback",
+    )
 
 
 class TeachRequest(BaseModel):
@@ -298,6 +353,28 @@ async def handle_command(req: CommandRequest):
     prompt = req.prompt.strip()
     p_low = prompt.lower()
     intent, confidence, ranked = _predict_intent(prompt)
+
+    # Route conversational questions, greetings, or low-confidence prompts to local Qwen 2.5 3B LLM!
+    looks_like_question = (
+        intent == "general_chat"
+        or confidence < 0.78
+        or (prompt.endswith("?") and confidence < 0.90)
+        or len(prompt.split()) <= 2 and p_low in ("hi", "hi?", "hello", "hey", "yo", "kamusta", "kumusta", "sino ka", "thanks", "salamat")
+    )
+    if looks_like_question:
+        llm_reply, llm_model = await asyncio.to_thread(_ask_ollama_sync, prompt, req.history, req.current_app)
+        return {
+            "intent": "general_chat",
+            "confidence": confidence,
+            "top_intents": ranked,
+            "target_app": req.current_app,
+            "target_url": "",
+            "cross_app": False,
+            "action": "general_chat",
+            "payload": {"llm_model": llm_model},
+            "reply": llm_reply,
+            "smart_search": None,
+        }
 
     target_app = req.current_app
     action = intent
