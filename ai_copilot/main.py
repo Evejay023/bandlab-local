@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import pickle
 import re
 import shutil
@@ -254,6 +255,11 @@ def _ensure_ollama_running() -> None:
     if not exe:
         return
     try:
+        env = dict(os.environ)
+        if Path("E:/").exists():
+            e_models = Path("E:/OllamaModels")
+            e_models.mkdir(parents=True, exist_ok=True)
+            env.setdefault("OLLAMA_MODELS", str(e_models))
         flags = (
             getattr(subprocess, "CREATE_NO_WINDOW", 0)
             | getattr(subprocess, "DETACHED_PROCESS", 0)
@@ -263,6 +269,7 @@ def _ensure_ollama_running() -> None:
             [exe, "serve"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            env=env,
             creationflags=flags,
         )
         for _ in range(25):
