@@ -603,6 +603,27 @@ async def get_charts(
     return res
 
 
+_search_cache: dict[str, tuple[float, list[TrackResult]]] = {}
+SEARCH_CACHE_TTL = 300.0
+
+
+@app.get("/api/search", response_model=list[TrackResult])
+async def live_youtube_search(q: str, limit: int = 30) -> list[TrackResult]:
+    query = q.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Enter an artist or song name to search.")
+    capped = max(5, min(limit, 60))
+    cache_key = f"{query.lower()}::{capped}"
+    now = time.time()
+    cached = _search_cache.get(cache_key)
+    if cached and (now - cached[0]) < SEARCH_CACHE_TTL:
+        return cached[1]
+    async with SEARCH_SEM:
+        results = await asyncio.to_thread(_search_many_sync, query, capped)
+    _search_cache[cache_key] = (now, results)
+    return results
+
+
 @app.get("/api/setlists", response_model=list[SavedSetlist])
 async def get_setlists() -> list[SavedSetlist]:
     return sorted(_load_setlists(), key=lambda s: s.created_at, reverse=True)

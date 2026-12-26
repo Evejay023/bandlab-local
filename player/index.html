@@ -160,6 +160,22 @@
     /* Charts & Top Artists Dashboard below Player */
     .charts-card { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
     .charts-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .live-search-bar { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+    .live-search-bar input {
+      flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 8px;
+      border: 1px solid #323746; background: #111319; color: var(--text); font-size: 12px; outline: none;
+    }
+    .live-search-bar input:focus { border-color: var(--accent); }
+    .live-search-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+    .recent-list { display: flex; flex-direction: column; gap: 6px; max-height: 54vh; overflow-y: auto; }
+    .recent-item-row {
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 9px;
+      background: #141720; border: 1px solid #262b38;
+    }
+    .recent-item-row:hover { border-color: #3d4458; background: #191d28; }
+    .recent-q { flex: 1; min-width: 0; }
+    .recent-q strong { display: block; font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .recent-q small { font-size: 10px; color: var(--muted); }
     .charts-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
     .chart-tab {
       padding: 4px 8px; border-radius: 7px; border: 1px solid #2e3341; background: #13161d;
@@ -430,6 +446,9 @@
           <button id="playNowBtn" class="btn primary">▶ Find & Auto-Play</button>
           <button id="appendBtn" class="btn">+ Add to Queue</button>
         </div>
+        <div class="btn-row" style="margin-top:6px">
+          <button id="recentBtn" class="btn sm" style="width:100%">🕘 Recent Searches (0)</button>
+        </div>
         <div id="statusMsg" class="status-msg" style="display:none"></div>
         <div id="errMsg" class="err-msg" style="display:none"></div>
       </section>
@@ -500,11 +519,11 @@
           </div>
         </section>
 
-        <!-- 06: Live Charts & Top Artists (Fills bottom space!) -->
+        <!-- 06: Live Charts & Top Artists + In-App YouTube Artist Search -->
         <section class="card charts-card">
           <div class="charts-bar">
             <div>
-              <div class="kicker">06 / TOP CHARTS & ARTISTS</div>
+              <div class="kicker">06 / YOUTUBE CATALOG · TOP CHARTS & ARTISTS</div>
               <h2 id="chartsHeading" style="margin:0;font-size:14px">Top Songs & Artists</h2>
             </div>
             <div class="charts-tabs" id="chartPlatformTabs">
@@ -514,14 +533,29 @@
               <button class="chart-tab" data-plat="spotify">Spotify</button>
               <button class="chart-tab" data-plat="deezer">Deezer</button>
             </div>
-            <div class="charts-tabs">
+            <div class="charts-tabs" id="chartFilterTabs">
               <button class="chart-tab active" data-reg="ph">🇵🇭 Local</button>
               <button class="chart-tab" data-reg="global">🌍 Foreign</button>
               <button class="chart-tab active" data-per="week">Week</button>
               <button class="chart-tab" data-per="month">Month</button>
             </div>
           </div>
-          <div class="charts-split">
+          <div class="live-search-bar">
+            <input id="artistSearchInput" type="text" placeholder="🔍 Live YouTube Search — type any artist or song (e.g. Bruno Mars, Ben&Ben, Hillsong)…" />
+            <button id="artistSearchBtn" class="btn sm active">Search</button>
+            <button id="artistSearchResetBtn" class="btn sm" style="display:none">← Charts</button>
+          </div>
+          <div id="liveSearchPanel" style="display:none;flex:1;min-height:0;flex-direction:column;overflow:hidden">
+            <div class="live-search-head">
+              <span id="liveSearchMeta" style="font-size:11px;color:var(--accent-text);font-weight:650"></span>
+              <div style="display:flex;gap:5px">
+                <button id="liveSearchQueueAllBtn" class="btn sm active">+ Queue All</button>
+                <button id="liveSearchMoreBtn" class="btn sm">Load More (60)</button>
+              </div>
+            </div>
+            <div id="liveSearchList" class="charts-list" style="flex:1"></div>
+          </div>
+          <div id="chartsSplit" class="charts-split">
             <div id="chartSongsList" class="charts-list">
               <div class="empty">Loading live charts…</div>
             </div>
@@ -610,6 +644,26 @@
         <div class="ocr-modal-foot-right">
           <button id="pickerConfirmBtn" class="btn primary">▶ Play Selected</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="recentModalBackdrop" class="ocr-modal-backdrop">
+    <div class="ocr-modal" style="max-width:560px" role="dialog" aria-label="Recent Searches">
+      <div class="ocr-modal-head">
+        <div>
+          <div class="kicker">SEARCH HISTORY CACHE</div>
+          <h3>🕘 Recent Searches</h3>
+          <small>Click any past search to play/queue again, or clear cache anytime.</small>
+        </div>
+        <button id="recentCloseBtn" class="btn sm">✕ Close</button>
+      </div>
+      <div style="padding:14px 16px;overflow-y:auto;flex:1">
+        <div id="recentModalList" class="recent-list"></div>
+      </div>
+      <div class="ocr-modal-foot">
+        <button id="recentClearAllBtn" class="btn sm" style="color:var(--err);border-color:#5a2632">🗑 Clear All Cache</button>
+        <button id="recentDoneBtn" class="btn sm primary">Done</button>
       </div>
     </div>
   </div>
@@ -828,7 +882,67 @@
       else $('statusMsg').textContent = text;
     }
 
+    const QUEUE_STORAGE_KEY = 'bandlab_player_queue_v1';
+    const RECENT_STORAGE_KEY = 'bandlab_player_recent_v1';
+
+    function saveQueueState() {
+      try {
+        localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify({
+          queue,
+          currentIndex,
+          shuffle,
+          repeatAll,
+        }));
+      } catch { /* ignore quota */ }
+    }
+
+    function loadRecentSearches() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(RECENT_STORAGE_KEY) || '[]');
+        return Array.isArray(arr) ? arr : [];
+      } catch { return []; }
+    }
+
+    function saveRecentSearches(items) {
+      try { localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(items.slice(0, 50))); } catch { /* ignore */ }
+      updateRecentBadge();
+    }
+
+    function addRecentSearch(query, source = 'Search') {
+      const q = (query || '').trim();
+      if (!q) return;
+      const items = loadRecentSearches().filter(x => x.q.toLowerCase() !== q.toLowerCase());
+      items.unshift({ q, source, ts: Date.now() });
+      saveRecentSearches(items);
+    }
+
+    function updateRecentBadge() {
+      const btn = $('recentBtn');
+      if (btn) btn.textContent = `🕘 Recent Searches (${loadRecentSearches().length})`;
+    }
+
+    function renderRecentModal() {
+      const items = loadRecentSearches();
+      const box = $('recentModalList');
+      if (!items.length) {
+        box.innerHTML = '<div class="empty">No recent searches cached yet.</div>';
+        return;
+      }
+      box.innerHTML = items.map((it, idx) => `
+        <div class="recent-item-row">
+          <div class="recent-q">
+            <strong title="${it.q}">${it.q}</strong>
+            <small>${it.source || 'Search'} · ${new Date(it.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>
+          </div>
+          <button class="btn sm active" data-rec-live="${idx}" title="Search full YouTube catalog">🔍</button>
+          <button class="btn sm" data-rec-use="${idx}" title="Put into lineup box">Use</button>
+          <button class="track-del" data-rec-del="${idx}" title="Remove">×</button>
+        </div>
+      `).join('');
+    }
+
     function renderQueue() {
+      saveQueueState();
       $('queueHeading').textContent = `Queue (${queue.length})`;
       const el = $('queueList');
       if (!queue.length) {
@@ -1202,6 +1316,7 @@
     async function resolveAndQueue(replace) {
       const lines = $('songInput').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
       if (!lines.length) { setMsg('Type, paste, or drop an image with song names first.', true); return; }
+      lines.forEach(l => addRecentSearch(l, 'Lineup'));
       setMsg(`Finding top video choices for ${lines.length} song${lines.length > 1 ? 's' : ''}…`);
       $('playNowBtn').disabled = true;
       $('appendBtn').disabled = true;
@@ -1265,10 +1380,12 @@
     $('shuffleBtn').addEventListener('click', () => {
       shuffle = !shuffle;
       $('shuffleBtn').classList.toggle('active', shuffle);
+      saveQueueState();
     });
     $('repeatBtn').addEventListener('click', () => {
       repeatAll = !repeatAll;
       $('repeatBtn').classList.toggle('active', repeatAll);
+      saveQueueState();
     });
     $('clearQueueBtn').addEventListener('click', () => {
       queue = [];
@@ -1703,9 +1820,194 @@
       const btn = e.target.closest('button[data-chart-artist]');
       if (!btn) return;
       const artist = btn.dataset.chartArtist;
-      $('djMoodInput').value = `${artist} top songs`;
-      void runAiDj(`${artist} top songs`, 5, false);
+      $('artistSearchInput').value = artist;
+      void runLiveCatalogSearch(artist, 30);
     });
+
+    // --- Live In-App YouTube / Artist Catalog Search ---
+    let liveSearchState = { query: '', limit: 30, results: [] };
+
+    function exitLiveSearch() {
+      $('liveSearchPanel').style.display = 'none';
+      $('chartsSplit').style.display = 'grid';
+      $('artistSearchResetBtn').style.display = 'none';
+      $('chartPlatformTabs').style.display = 'flex';
+      $('chartFilterTabs').style.display = 'flex';
+      $('chartsHeading').textContent = 'Top Songs & Artists';
+    }
+
+    function renderLiveSearchResults() {
+      const list = liveSearchState.results;
+      $('liveSearchMeta').textContent = `Showing ${list.length} YouTube results for "${liveSearchState.query}"`;
+      $('liveSearchMoreBtn').style.display = liveSearchState.limit < 60 && list.length >= 20 ? '' : 'none';
+      const box = $('liveSearchList');
+      if (!list.length) {
+        box.innerHTML = '<div class="empty">No songs found on YouTube. Try another artist or title.</div>';
+        return;
+      }
+      box.innerHTML = list.map((t, idx) => `
+        <div class="chart-row">
+          <span class="chart-rank">${idx + 1}</span>
+          <img src="${t.thumbnail || ''}" alt="" />
+          <div class="chart-meta">
+            <strong title="${t.title}">${t.title}</strong>
+            <small>${t.channel || 'YouTube'}${t.duration ? ' · ' + fmtDur(t.duration) : ''}</small>
+          </div>
+          <button class="btn sm active" data-ls-play="${idx}" title="Add & Play now">▶</button>
+          <button class="btn sm" data-ls-add="${idx}" title="Add to queue">+</button>
+          <button class="track-dl" data-ls-dl="${idx}" title="Download 320k MP3 -> Desktop\\Music">⬇</button>
+        </div>
+      `).join('');
+    }
+
+    async function runLiveCatalogSearch(rawQuery, limit = 30) {
+      const q = (rawQuery || '').trim();
+      if (!q) { exitLiveSearch(); return; }
+      addRecentSearch(q, 'YouTube Search');
+      liveSearchState = { query: q, limit, results: [] };
+      $('chartsSplit').style.display = 'none';
+      $('liveSearchPanel').style.display = 'flex';
+      $('artistSearchResetBtn').style.display = '';
+      $('chartPlatformTabs').style.display = 'none';
+      $('chartFilterTabs').style.display = 'none';
+      $('chartsHeading').textContent = `YouTube Catalog: ${q}`;
+      $('liveSearchMeta').textContent = `Searching YouTube for "${q}" (up to ${limit} tracks)…`;
+      $('liveSearchList').innerHTML = '<div class="empty">Searching YouTube catalog…</div>';
+      $('artistSearchBtn').disabled = true;
+      try {
+        const res = await fetch('/api/search?' + new URLSearchParams({ q, limit: String(limit) }));
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Search failed');
+        liveSearchState.results = Array.isArray(data) ? data : [];
+        renderLiveSearchResults();
+      } catch (e) {
+        $('liveSearchList').innerHTML = `<div class="empty">${e.message}</div>`;
+      } finally {
+        $('artistSearchBtn').disabled = false;
+      }
+    }
+
+    $('artistSearchBtn').addEventListener('click', () => void runLiveCatalogSearch($('artistSearchInput').value, 30));
+    $('artistSearchInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); void runLiveCatalogSearch($('artistSearchInput').value, 30); }
+    });
+    $('artistSearchResetBtn').addEventListener('click', () => {
+      $('artistSearchInput').value = '';
+      exitLiveSearch();
+    });
+    $('liveSearchMoreBtn').addEventListener('click', () => {
+      if (liveSearchState.query) void runLiveCatalogSearch(liveSearchState.query, 60);
+    });
+    $('liveSearchQueueAllBtn').addEventListener('click', () => {
+      const seen = new Set(queue.map(t => t.video_id));
+      const fresh = liveSearchState.results.filter(t => t.video_id && !seen.has(t.video_id));
+      if (!fresh.length) { showToast('Already in Queue', 'All shown tracks are already queued.', 'warn'); return; }
+      const startIdx = queue.length;
+      queue = [...queue, ...fresh];
+      if (currentIndex === -1) playAt(startIdx);
+      else renderQueue();
+      showToast(`➕ Queued ${fresh.length} tracks`, `Added "${liveSearchState.query}" songs to your Queue!`, 'ok');
+    });
+    $('liveSearchList').addEventListener('click', e => {
+      const pBtn = e.target.closest('button[data-ls-play]');
+      if (pBtn) {
+        const t = liveSearchState.results[Number(pBtn.dataset.lsPlay)];
+        if (!t) return;
+        const existingIdx = queue.findIndex(x => x.video_id === t.video_id);
+        if (existingIdx >= 0) { playAt(existingIdx); return; }
+        const idx = queue.length;
+        queue.push(t);
+        playAt(idx);
+        return;
+      }
+      const aBtn = e.target.closest('button[data-ls-add]');
+      if (aBtn) {
+        const t = liveSearchState.results[Number(aBtn.dataset.lsAdd)];
+        if (!t) return;
+        if (queue.some(x => x.video_id === t.video_id)) { showToast('Already in Queue', t.title, 'warn', { duration: 2000 }); return; }
+        queue.push(t);
+        if (currentIndex === -1) playAt(0);
+        else renderQueue();
+        showToast('➕ Added to Queue', t.title, 'ok', { duration: 2200 });
+        return;
+      }
+      const dBtn = e.target.closest('button[data-ls-dl]');
+      if (dBtn) {
+        const t = liveSearchState.results[Number(dBtn.dataset.lsDl)];
+        if (t) void sendToDownloader([t], dBtn);
+      }
+    });
+
+    // --- Recent Searches Modal ---
+    const closeRecentModal = () => $('recentModalBackdrop').classList.remove('show');
+    $('recentBtn').addEventListener('click', () => {
+      renderRecentModal();
+      $('recentModalBackdrop').classList.add('show');
+    });
+    $('recentCloseBtn').addEventListener('click', closeRecentModal);
+    $('recentDoneBtn').addEventListener('click', closeRecentModal);
+    $('recentModalBackdrop').addEventListener('click', e => {
+      if (e.target === $('recentModalBackdrop')) closeRecentModal();
+    });
+    $('recentClearAllBtn').addEventListener('click', () => {
+      localStorage.removeItem(RECENT_STORAGE_KEY);
+      updateRecentBadge();
+      renderRecentModal();
+      showToast('🗑 Recent Cache Cleared', 'All recent search history has been removed.', 'ok', { duration: 2500 });
+    });
+    $('recentModalList').addEventListener('click', e => {
+      const liveBtn = e.target.closest('button[data-rec-live]');
+      if (liveBtn) {
+        const it = loadRecentSearches()[Number(liveBtn.dataset.recLive)];
+        if (it) {
+          closeRecentModal();
+          $('artistSearchInput').value = it.q;
+          void runLiveCatalogSearch(it.q, 30);
+        }
+        return;
+      }
+      const useBtn = e.target.closest('button[data-rec-use]');
+      if (useBtn) {
+        const it = loadRecentSearches()[Number(useBtn.dataset.recUse)];
+        if (it) {
+          closeRecentModal();
+          const cur = $('songInput').value.trim();
+          $('songInput').value = cur ? `${cur}\n${it.q}` : it.q;
+          $('songInput').focus();
+        }
+        return;
+      }
+      const delBtn = e.target.closest('button[data-rec-del]');
+      if (delBtn) {
+        const items = loadRecentSearches();
+        items.splice(Number(delBtn.dataset.recDel), 1);
+        saveRecentSearches(items);
+        renderRecentModal();
+      }
+    });
+
+    // --- Restore Persisted Queue on Refresh ---
+    (function restoreQueueState() {
+      updateRecentBadge();
+      try {
+        const saved = JSON.parse(localStorage.getItem(QUEUE_STORAGE_KEY) || 'null');
+        if (!saved || !Array.isArray(saved.queue) || !saved.queue.length) return;
+        queue = saved.queue;
+        shuffle = Boolean(saved.shuffle);
+        repeatAll = saved.repeatAll !== undefined ? Boolean(saved.repeatAll) : true;
+        $('shuffleBtn').classList.toggle('active', shuffle);
+        $('repeatBtn').classList.toggle('active', repeatAll);
+        currentIndex = typeof saved.currentIndex === 'number' && saved.currentIndex >= 0 && saved.currentIndex < queue.length
+          ? saved.currentIndex
+          : 0;
+        const cur = queue[currentIndex];
+        $('nowTitle').textContent = cur.title;
+        $('nowChannel').textContent = `${cur.channel || 'YouTube'}${cur.duration ? ' · ' + fmtDur(cur.duration) : ''} · Track ${currentIndex + 1} of ${queue.length}`;
+        setPlayerPill('paused', 'Restored · Click Play');
+        $('toggleBtn').textContent = '▶ Play';
+        renderQueue();
+      } catch { /* ignore corrupt storage */ }
+    })();
 
     void loadCharts();
   </script>
