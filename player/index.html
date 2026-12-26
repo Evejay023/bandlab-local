@@ -695,8 +695,15 @@
         });
         const tracks = await res.json();
         if (!res.ok) throw new Error(tracks.detail || 'Search failed');
-        const found = tracks.filter(t => t.video_id);
-        if (!found.length) throw new Error('No matching songs found.');
+        const seenIds = new Set(replace ? [] : queue.map(t => t.video_id));
+        const found = [];
+        for (const t of tracks) {
+          if (t.video_id && !seenIds.has(t.video_id)) {
+            seenIds.add(t.video_id);
+            found.push(t);
+          }
+        }
+        if (!found.length) throw new Error('No new matching songs found (already in queue).');
         if (replace) {
           queue = found;
           playAt(0);
