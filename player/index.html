@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BandLab Local — Auto-Player Jukebox</title>
+  <title>BandLab Local — Auto-Player & AI DJ</title>
   <style>
     :root {
       --bg: #101216;
@@ -28,18 +28,18 @@
     ::-webkit-scrollbar-thumb { background: #2e3340; border-radius: 6px; }
 
     .topbar {
-      flex: none; height: 56px; display: flex; align-items: center; justify-content: space-between;
-      padding: 0 20px; background: #14171d; border-bottom: 1px solid var(--border);
+      flex: none; height: 54px; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 18px; background: #14171d; border-bottom: 1px solid var(--border);
     }
     .brand { display: flex; align-items: center; gap: 10px; }
     .brand-icon {
-      width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: #191224;
-      display: grid; place-items: center; font-weight: 900; font-size: 15px;
+      width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: #191224;
+      display: grid; place-items: center; font-weight: 900; font-size: 14px;
       box-shadow: 0 0 20px #a98bff38;
     }
-    .brand strong { font-size: 16px; letter-spacing: -.5px; display: block; line-height: 1.1; }
+    .brand strong { font-size: 15.5px; letter-spacing: -.5px; display: block; line-height: 1.1; }
     .brand em { font-style: normal; color: var(--accent); }
-    .brand small { font-size: 9px; letter-spacing: 1.4px; color: var(--muted); font-weight: 700; }
+    .brand small { font-size: 8.5px; letter-spacing: 1.4px; color: var(--muted); font-weight: 700; }
 
     .nav-links { display: flex; gap: 7px; }
     .nav-btn {
@@ -51,35 +51,62 @@
 
     .workspace {
       flex: 1; min-height: 0; display: grid;
-      grid-template-columns: minmax(310px, 390px) minmax(0, 1fr);
-      gap: 14px; padding: 14px 20px; max-width: 1520px; width: 100%; margin: 0 auto; overflow: hidden;
+      grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
+      gap: 12px; padding: 12px 18px; max-width: 1580px; width: 100%; margin: 0 auto; overflow: hidden;
     }
-    .col { min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 13px; padding: 14px; }
-    .kicker { font-size: 9.5px; font-weight: 700; letter-spacing: 1.4px; color: var(--accent); margin-bottom: 3px; }
-    h2 { margin: 0 0 10px; font-size: 16px; letter-spacing: -.4px; }
+    .col { min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding-right: 2px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 13px; flex: none; }
+    .kicker { font-size: 9px; font-weight: 700; letter-spacing: 1.4px; color: var(--accent); margin-bottom: 2px; }
+    h2 { margin: 0 0 8px; font-size: 15px; letter-spacing: -.3px; }
+
+    /* Drag & Drop Screenshot OCR Dropzone */
+    .ocr-drop {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; margin-bottom: 8px; border-radius: 9px;
+      border: 1px dashed var(--accent-border); background: color-mix(in srgb, var(--accent-soft) 65%, #12151c);
+      font-size: 11.5px; color: #b9c0d0; cursor: pointer; transition: .15s;
+    }
+    .ocr-drop.dragging { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+    .ocr-drop strong { color: var(--accent-text); }
 
     textarea {
-      width: 100%; height: 150px; resize: none; padding: 10px 12px;
+      width: 100%; height: 112px; resize: none; padding: 9px 11px;
       border-radius: 9px; border: 1px solid #343a49; background: #111319;
-      color: var(--text); font: 12.5px/1.5 Inter, "Segoe UI", sans-serif; outline: none;
+      color: var(--text); font: 12px/1.45 Inter, "Segoe UI", sans-serif; outline: none;
     }
     textarea:focus { border-color: var(--accent); }
 
-    .btn-row { display: flex; gap: 7px; margin-top: 9px; flex-wrap: wrap; }
+    .btn-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
     .btn {
-      height: 36px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--border);
-      background: var(--panel-2); color: var(--text); font-size: 12.5px; font-weight: 650;
+      height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 650;
       cursor: pointer; white-space: nowrap; transition: .14s;
     }
-    .btn.sm { height: 28px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; }
+    .btn.sm { height: 26px; padding: 0 9px; font-size: 11px; border-radius: 7px; }
     .btn:hover:not(:disabled) { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #191224; font-weight: 750; flex: 1; }
     .btn.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
     .btn:disabled { opacity: .48; cursor: not-allowed; }
 
-    .saved-list { display: flex; flex-direction: column; gap: 5px; flex: 1; min-height: 0; overflow-y: auto; }
-    .saved-row { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 8px; background: #13161d; border: 1px solid #262b36; font-size: 12px; }
+    /* AI DJ Panel */
+    .mood-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+    .mood-chip {
+      padding: 5px 9px; border-radius: 16px; border: 1px solid #323746; background: #13161e;
+      color: #bcc2d1; font-size: 11px; font-weight: 600; cursor: pointer; transition: .13s;
+    }
+    .mood-chip:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+    .dj-input-row { display: flex; gap: 6px; }
+    .dj-input {
+      flex: 1; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px;
+      border: 1px solid #323746; background: #111319; color: var(--text); font-size: 12px; outline: none;
+    }
+    .dj-input:focus { border-color: var(--accent); }
+    .dj-results { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; max-height: 150px; overflow-y: auto; }
+    .dj-row { display: flex; align-items: center; gap: 7px; padding: 5px 7px; border-radius: 7px; background: #13161d; border: 1px solid #262b36; font-size: 11.5px; }
+    .dj-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .saved-list { display: flex; flex-direction: column; gap: 5px; max-height: 125px; overflow-y: auto; }
+    .saved-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; background: #13161d; border: 1px solid #262b36; font-size: 11.5px; }
     .saved-row button.load { flex: 1; min-width: 0; border: 0; background: none; color: #dbe0ec; text-align: left; cursor: pointer; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .saved-row button.load:hover { color: var(--accent-text); }
     .saved-row button.del { border: 0; background: none; color: #8c93a4; cursor: pointer; padding: 2px 5px; }
@@ -87,22 +114,21 @@
 
     .player-stage {
       display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, .85fr);
-      gap: 14px; flex: 1; min-height: 0; overflow: hidden;
+      gap: 12px; flex: 1; min-height: 0; overflow: hidden;
     }
     .video-card { display: flex; flex-direction: column; min-height: 0; }
     .yt-wrap {
       width: 100%; aspect-ratio: 16 / 9; max-height: 360px;
       border-radius: 10px; overflow: hidden; background: #0a0c10; border: 1px solid #282d39;
-      position: relative;
     }
     #ytPlayer { width: 100%; height: 100%; }
     .now-meta { margin-top: 10px; }
-    .now-meta strong { display: block; font-size: 15px; line-height: 1.3; }
-    .now-meta small { color: var(--muted); font-size: 12px; }
+    .now-meta strong { display: block; font-size: 14.5px; line-height: 1.3; }
+    .now-meta small { color: var(--muted); font-size: 11.5px; }
 
-    .controls { display: flex; align-items: center; gap: 7px; margin-top: 12px; flex-wrap: wrap; }
+    .controls { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
     .queue-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-    .queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
     .queue-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
 
     .track-item {
@@ -111,16 +137,16 @@
     }
     .track-item:hover { border-color: #3f4659; background: #191d27; }
     .track-item.playing { border-color: var(--accent); background: var(--accent-soft); }
-    .track-item img { width: 52px; height: 32px; object-fit: cover; border-radius: 5px; background: #0c0e13; flex: none; }
+    .track-item img { width: 50px; height: 30px; object-fit: cover; border-radius: 5px; background: #0c0e13; flex: none; }
     .track-info { flex: 1; min-width: 0; }
     .track-info strong { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .track-info small { display: block; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .track-del { border: 0; background: none; color: #8c93a4; cursor: pointer; font-size: 14px; padding: 2px 5px; flex: none; }
     .track-del:hover { color: var(--err); }
 
-    .status-msg { margin-top: 8px; font-size: 11.5px; color: var(--accent-text); }
-    .err-msg { margin-top: 8px; font-size: 11.5px; color: var(--err); }
-    .empty { color: var(--muted); font-size: 12.5px; text-align: center; padding: 28px 12px; border: 1px dashed #2b303e; border-radius: 9px; }
+    .status-msg { margin-top: 7px; font-size: 11.5px; color: var(--accent-text); }
+    .err-msg { margin-top: 7px; font-size: 11.5px; color: var(--err); }
+    .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 22px 10px; border: 1px dashed #2b303e; border-radius: 9px; }
 
     @media (max-width: 1040px) {
       body { overflow: auto; }
@@ -134,7 +160,7 @@
       <div class="brand-icon">▶</div>
       <div>
         <strong>BandLab <em>Local</em></strong>
-        <small>AUTO-PLAYER SETLIST JUKEBOX</small>
+        <small>AUTO-PLAYER · AI DJ · IMAGE OCR</small>
       </div>
     </div>
     <nav class="nav-links">
@@ -145,16 +171,20 @@
   </header>
 
   <main class="workspace">
-    <!-- Left Column: Smart Setlist Input + Saved Setlists -->
     <div class="col">
+      <!-- 01: Smart Lineup Input + Screenshot OCR -->
       <section class="card">
-        <div class="kicker">01 / SMART LINEUP INPUT</div>
-        <h2>Type or paste song names</h2>
-        <textarea id="songInput" placeholder="One song per line, e.g.:
+        <div class="kicker">01 / SMART LINEUP & IMAGE OCR</div>
+        <h2>Type, paste, or drop a setlist photo</h2>
+        <div id="ocrDrop" class="ocr-drop" title="Drop a screenshot/photo of a song list, click to browse, or press Ctrl+V anywhere">
+          <span>📷 <strong>Drop / Paste (Ctrl+V) image</strong> with song list to auto-extract</span>
+          <span class="btn sm" style="pointer-events:none">Upload</span>
+          <input id="ocrFile" type="file" accept="image/*" hidden />
+        </div>
+        <textarea id="songInput" placeholder="One song per line (or drop a screenshot above!):
 1. Dakilang Katapatan Arnel De Pano
 2. Turn It Up Planetshakers
-3. Goodness of God
-4. Sia Snowman"></textarea>
+3. Goodness of God"></textarea>
         <div class="btn-row">
           <button id="playNowBtn" class="btn primary">▶ Find & Auto-Play</button>
           <button id="appendBtn" class="btn">+ Add to Queue</button>
@@ -163,10 +193,35 @@
         <div id="errMsg" class="err-msg" style="display:none"></div>
       </section>
 
-      <section class="card" style="flex:1;display:flex;flex-direction:column;min-height:0">
+      <!-- 02: AI DJ Auto-Suggester -->
+      <section class="card">
         <div class="queue-head">
           <div>
-            <div class="kicker">02 / SAVED SETLISTS</div>
+            <div class="kicker">02 / AI DJ</div>
+            <h2 style="margin:0">Smart Next-Song Suggester</h2>
+          </div>
+          <button id="autoDjToggle" class="btn sm" title="Automatically queue AI DJ picks when your queue finishes">✨ Auto-DJ: OFF</button>
+        </div>
+        <div class="mood-chips" id="moodChips">
+          <button class="mood-chip" data-mood="worship upbeat">Worship Upbeat</button>
+          <button class="mood-chip" data-mood="worship soaking">Worship Soaking</button>
+          <button class="mood-chip" data-mood="opm acoustic">OPM Acoustic</button>
+          <button class="mood-chip" data-mood="2000s soul & pop">2000s Soul & Pop</button>
+          <button class="mood-chip" data-mood="lofi chill">Lo-Fi Chill</button>
+          <button class="mood-chip" data-mood="rock practice">Rock Practice</button>
+        </div>
+        <div class="dj-input-row">
+          <input id="djMoodInput" class="dj-input" type="text" placeholder="Custom mood/artist (or leave blank to match queue)…" />
+          <button id="djSuggestBtn" class="btn sm active">✨ Suggest</button>
+        </div>
+        <div id="djResults" class="dj-results" style="display:none"></div>
+      </section>
+
+      <!-- 03: Saved Setlists -->
+      <section class="card">
+        <div class="queue-head">
+          <div>
+            <div class="kicker">03 / SAVED SETLISTS</div>
             <h2 style="margin:0">Practice lineups</h2>
           </div>
           <button id="saveSetlistBtn" class="btn sm">Save Current</button>
@@ -177,14 +232,13 @@
       </section>
     </div>
 
-    <!-- Right Column: Official YouTube Auto-Player + Queue -->
     <div class="player-stage">
       <section class="card video-card">
-        <div class="kicker">03 / OFFICIAL YOUTUBE AUTO-PLAYER</div>
+        <div class="kicker">04 / OFFICIAL YOUTUBE AUTO-PLAYER</div>
         <h2>Now Playing</h2>
         <div class="yt-wrap"><div id="ytPlayer"></div></div>
         <div class="now-meta">
-          <strong id="nowTitle">Ready — paste song names on the left!</strong>
+          <strong id="nowTitle">Ready — drop a setlist screenshot or pick an AI DJ mood!</strong>
           <small id="nowChannel">Plays automatically track-by-track using your browser's YouTube session (zero ads with YT Premium).</small>
         </div>
         <div class="controls">
@@ -199,7 +253,7 @@
       <section class="card queue-card">
         <div class="queue-head">
           <div>
-            <div class="kicker">04 / UP NEXT</div>
+            <div class="kicker">05 / UP NEXT</div>
             <h2 id="queueHeading" style="margin:0">Queue (0)</h2>
           </div>
           <button id="clearQueueBtn" class="btn sm">Clear</button>
@@ -218,6 +272,8 @@
     let currentIndex = -1;
     let shuffle = false;
     let repeatAll = true;
+    let autoDj = false;
+    let djSuggestions = [];
     let ytPlayer = null;
     let ytReady = false;
     let pendingVideoId = null;
@@ -235,14 +291,8 @@
               pendingVideoId = null;
             }
           },
-          onStateChange: e => {
-            // YT.PlayerState.ENDED === 0 -> Auto-advance to next song!
-            if (e.data === 0) playNext();
-          },
-          onError: () => {
-            // Skip unembeddable video automatically so the setlist never stalls
-            setTimeout(() => playNext(), 900);
-          },
+          onStateChange: e => { if (e.data === 0) void playNext(); },
+          onError: () => { setTimeout(() => void playNext(), 900); },
         },
       });
     };
@@ -289,7 +339,7 @@
       else pendingVideoId = track.video_id;
     }
 
-    function playNext() {
+    async function playNext() {
       if (!queue.length) return;
       if (shuffle && queue.length > 1) {
         let next = currentIndex;
@@ -297,8 +347,16 @@
         playAt(next);
         return;
       }
-      if (currentIndex + 1 < queue.length) playAt(currentIndex + 1);
-      else if (repeatAll) playAt(0);
+      if (currentIndex + 1 < queue.length) {
+        playAt(currentIndex + 1);
+      } else if (autoDj) {
+        setMsg('✨ Auto-DJ finding next matching songs…');
+        const added = await runAiDj($('djMoodInput').value.trim(), 3, true);
+        if (added > 0) playAt(currentIndex + 1);
+        else if (repeatAll) playAt(0);
+      } else if (repeatAll) {
+        playAt(0);
+      }
     }
 
     function playPrev() {
@@ -307,9 +365,166 @@
       else if (repeatAll) playAt(queue.length - 1);
     }
 
+    // --- Image OCR (Drag & Drop, File Picker, or Ctrl+V Paste!) ---
+    async function extractImageText(file) {
+      if (!file || !file.type.startsWith('image/')) {
+        setMsg('Please drop or paste a valid image (PNG, JPG, WebP).', true);
+        return;
+      }
+      setMsg('📷 Reading text from image with local OCR…');
+      const form = new FormData();
+      form.append('file', file);
+      try {
+        const res = await fetch('/api/ocr-image', { method: 'POST', body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'OCR failed');
+        if (!data.songs?.length) {
+          setMsg('No readable song lines found in that image.', true);
+          return;
+        }
+        const existing = $('songInput').value.trim();
+        $('songInput').value = (existing ? existing + '\n' : '') + data.songs.join('\n');
+        setMsg(`📷 Extracted ${data.songs.length} song(s) from image! Click "Find & Auto-Play" to start.`);
+      } catch (e) {
+        setMsg(e.message, true);
+      }
+    }
+
+    const ocrDrop = $('ocrDrop');
+    ocrDrop.addEventListener('click', () => $('ocrFile').click());
+    $('ocrFile').addEventListener('change', e => {
+      const f = e.target.files?.[0];
+      if (f) void extractImageText(f);
+      e.target.value = '';
+    });
+    ocrDrop.addEventListener('dragover', e => { e.preventDefault(); ocrDrop.classList.add('dragging'); });
+    ocrDrop.addEventListener('dragleave', () => ocrDrop.classList.remove('dragging'));
+    ocrDrop.addEventListener('drop', e => {
+      e.preventDefault();
+      ocrDrop.classList.remove('dragging');
+      const f = e.dataTransfer.files?.[0];
+      if (f) void extractImageText(f);
+    });
+    // Allow dropping an image anywhere on the textarea too!
+    $('songInput').addEventListener('dragover', e => e.preventDefault());
+    $('songInput').addEventListener('drop', e => {
+      const f = e.dataTransfer.files?.[0];
+      if (f && f.type.startsWith('image/')) {
+        e.preventDefault();
+        void extractImageText(f);
+      }
+    });
+    // Allow Ctrl+V pasting a screenshot directly!
+    window.addEventListener('paste', e => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) {
+            e.preventDefault();
+            void extractImageText(f);
+            break;
+          }
+        }
+      }
+    });
+
+    // --- AI DJ Suggester ---
+    async function runAiDj(mood, count = 5, autoAppend = false) {
+      $('djSuggestBtn').disabled = true;
+      setMsg(`✨ AI DJ picking ${count} songs${mood ? ' for ' + mood : ' matching your queue'}…`);
+      try {
+        const res = await fetch('/api/ai-dj', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mood,
+            seed_tracks: queue.map(t => t.title),
+            count,
+          }),
+        });
+        const tracks = await res.json();
+        if (!res.ok) throw new Error(tracks.detail || 'AI DJ failed');
+        if (autoAppend) {
+          const existingIds = new Set(queue.map(t => t.video_id));
+          const fresh = tracks.filter(t => t.video_id && !existingIds.has(t.video_id));
+          queue = [...queue, ...fresh];
+          renderQueue();
+          return fresh.length;
+        }
+        djSuggestions = tracks;
+        renderDjResults();
+        setMsg(`✨ AI DJ found ${tracks.length} tracks! Click + Queue All or pick individual tracks.`);
+        return tracks.length;
+      } catch (e) {
+        setMsg(e.message, true);
+        return 0;
+      } finally {
+        $('djSuggestBtn').disabled = false;
+      }
+    }
+
+    function renderDjResults() {
+      const box = $('djResults');
+      if (!djSuggestions.length) { box.style.display = 'none'; return; }
+      box.style.display = 'flex';
+      box.innerHTML = `
+        <div class="dj-row" style="justify-content:space-between;background:#191d28">
+          <strong style="font-size:11px;color:var(--accent-text)">AI DJ Picks (${djSuggestions.length})</strong>
+          <button class="btn sm active" id="djQueueAllBtn">+ Queue All</button>
+        </div>
+        ${djSuggestions.map((t, i) => `
+          <div class="dj-row">
+            <span title="${t.title}">${t.title}</span>
+            <button class="btn sm" data-dj-add="${i}">+ Add</button>
+          </div>
+        `).join('')}
+      `;
+    }
+
+    $('moodChips').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-mood]');
+      if (!btn) return;
+      $('djMoodInput').value = btn.dataset.mood;
+      void runAiDj(btn.dataset.mood, 5, false);
+    });
+    $('djSuggestBtn').addEventListener('click', () => void runAiDj($('djMoodInput').value.trim(), 5, false));
+    $('djResults').addEventListener('click', e => {
+      if (e.target.id === 'djQueueAllBtn') {
+        const wasEmpty = queue.length === 0;
+        const existingIds = new Set(queue.map(t => t.video_id));
+        const fresh = djSuggestions.filter(t => t.video_id && !existingIds.has(t.video_id));
+        queue = [...queue, ...fresh];
+        if (wasEmpty && queue.length) playAt(0);
+        else renderQueue();
+        djSuggestions = [];
+        renderDjResults();
+        setMsg(`Added ${fresh.length} AI DJ tracks to queue!`);
+        return;
+      }
+      const addBtn = e.target.closest('button[data-dj-add]');
+      if (addBtn) {
+        const t = djSuggestions[Number(addBtn.dataset.djAdd)];
+        if (t) {
+          const wasEmpty = queue.length === 0;
+          queue = [...queue, t];
+          if (wasEmpty) playAt(0);
+          else renderQueue();
+          addBtn.disabled = true;
+          addBtn.textContent = 'Added';
+        }
+      }
+    });
+    $('autoDjToggle').addEventListener('click', () => {
+      autoDj = !autoDj;
+      $('autoDjToggle').classList.toggle('active', autoDj);
+      $('autoDjToggle').textContent = autoDj ? '✨ Auto-DJ: ON' : '✨ Auto-DJ: OFF';
+    });
+
     async function resolveAndQueue(replace) {
       const lines = $('songInput').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-      if (!lines.length) { setMsg('Type or paste at least one song name first.', true); return; }
+      if (!lines.length) { setMsg('Type, paste, or drop an image with song names first.', true); return; }
       setMsg(`Searching ${lines.length} song${lines.length > 1 ? 's' : ''} on YouTube…`);
       $('playNowBtn').disabled = true;
       $('appendBtn').disabled = true;
@@ -342,9 +557,9 @@
       }
     }
 
-    $('playNowBtn').addEventListener('click', () => resolveAndQueue(true));
-    $('appendBtn').addEventListener('click', () => resolveAndQueue(false));
-    $('nextBtn').addEventListener('click', playNext);
+    $('playNowBtn').addEventListener('click', () => void resolveAndQueue(true));
+    $('appendBtn').addEventListener('click', () => void resolveAndQueue(false));
+    $('nextBtn').addEventListener('click', () => void playNext());
     $('prevBtn').addEventListener('click', playPrev);
     $('toggleBtn').addEventListener('click', () => {
       if (!ytReady || !ytPlayer) return;
@@ -365,7 +580,7 @@
       currentIndex = -1;
       if (ytReady && ytPlayer) ytPlayer.stopVideo();
       $('nowTitle').textContent = 'Queue cleared.';
-      $('nowChannel').textContent = 'Paste song names on the left to start again.';
+      $('nowChannel').textContent = 'Paste song names, drop an image, or use AI DJ!';
       renderQueue();
     });
 
