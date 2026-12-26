@@ -52,6 +52,16 @@ class DownloadRequest(BaseModel):
     custom_dir: Optional[str] = None
 
 
+class BatchDownloadRequest(BaseModel):
+    urls: list[str] = Field(min_length=1, max_length=25)
+    media_type: Literal["audio", "video"] = "audio"
+    audio_format: Literal["mp3", "wav", "m4a", "flac"] = "mp3"
+    audio_bitrate: Literal["320", "256", "192", "128"] = "320"
+    video_quality: Literal["best", "1080", "720", "480", "360"] = "1080"
+    destination: Literal["music", "downloads", "custom"] = "music"
+    custom_dir: Optional[str] = None
+
+
 class DownloadJob(BaseModel):
     job_id: str
     url: str
@@ -69,6 +79,12 @@ class DownloadJob(BaseModel):
 
 
 JOBS: dict[str, DownloadJob] = {}
+DOWNLOAD_SEMAPHORE = asyncio.Semaphore(3)
+
+
+async def _run_download_queued(job: DownloadJob, req: DownloadRequest) -> None:
+    async with DOWNLOAD_SEMAPHORE:
+        await asyncio.to_thread(_run_download_sync, job, req)
 
 
 def _resolve_save_dir(dest: str, custom_dir: Optional[str]) -> Path:
@@ -261,10 +277,58 @@ async def start_download(req: DownloadRequest) -> DownloadJob:
         created_at=time.time(),
     )
     JOBS[job_id] = job
-    asyncio.create_task(asyncio.to_thread(_run_download_sync, job, req))
+    asyncio.create_task(_run_download_queued(job, req))
     return job
+
+
+@app.post("/api/download/batch", response_model=list[DownloadJob], status_code=202)
+async def start_batch_download(req: BatchDownloadRequest) -> list[DownloadJob]:
+    valid_urls = [u.strip() for u in req.urls if u.strip().startswith(("http://", "https://"))]
+    if not valid_urls:
+        raise HTTPException(status_code=400, detail="Please provide at least one valid http/https URL.")
+
+    save_dir = _resolve_save_dir(req.destination, req.custom_dir)
+    quality_label = (
+        f"{req.audio_format.upper()} · {req.audio_bitrate} kbps"
+        if req.media_type == "audio" and req.audio_format in ("mp3", "m4a")
+        else (f"{req.audio_format.upper()} · Lossless" if req.media_type == "audio" else f"MP4 · {req.video_quality}p" if req.video_quality != "best" else "MP4 · Best")
+    )
+
+    created: list[DownloadJob] = []
+    now = time.time()
+    for idx, url in enumerate(valid_urls):
+        job_id = uuid.uuid4().hex[:10]
+        single_req = DownloadRequest(
+            url=url,
+            media_type=req.media_type,
+            audio_format=req.audio_format,
+            audio_bitrate=req.audio_bitrate,
+            video_quality=req.video_quality,
+            destination=req.destination,
+            custom_dir=req.custom_dir,
+        )
+        job = DownloadJob(
+            job_id=job_id,
+            url=url,
+            title=url,
+            media_type=req.media_type,
+            quality_label=quality_label,
+            save_dir=str(save_dir),
+            created_at=now + idx * 0.001,
+        )
+        JOBS[job_id] = job
+        asyncio.create_task(_run_download_queued(job, single_req))
+        created.append(job)
+    return created
+
+
+@app.post("/api/downloads/clear")
+async def clear_finished_downloads():
+    for jid in [k for k, v in JOBS.items() if v.status in ("done", "error")]:
+        JOBS.pop(jid, None)
+    return {"status": "cleared"}
 
 
 @app.get("/api/downloads", response_model=list[DownloadJob])
 async def list_downloads() -> list[DownloadJob]:
-    return sorted(JOBS.values(), key=lambda j: j.created_at, reverse=True)[:30]
+    return sorted(JOBS.values(), key=lambda j: j.created_at, reverse=True)[:40]

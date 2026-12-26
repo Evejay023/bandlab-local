@@ -60,10 +60,10 @@
     .workspace {
       flex: 1; min-height: 0;
       display: grid;
-      grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr);
+      grid-template-columns: minmax(0, 1.15fr) minmax(340px, .85fr);
       gap: 16px;
       padding: 16px 22px;
-      max-width: 1460px;
+      max-width: 1480px;
       width: 100%;
       margin: 0 auto;
       overflow: hidden;
@@ -76,68 +76,80 @@
       border-radius: 13px;
       padding: 16px;
     }
-    .kicker { font-size: 9.5px; font-weight: 700; letter-spacing: 1.5px; color: var(--accent); margin-bottom: 4px; }
-    h2 { margin: 0 0 12px; font-size: 17px; letter-spacing: -.4px; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .kicker { font-size: 9.5px; font-weight: 700; letter-spacing: 1.5px; color: var(--accent); margin-bottom: 3px; }
+    h2 { margin: 0; font-size: 17px; letter-spacing: -.4px; }
 
-    .url-row { display: flex; gap: 8px; }
+    .url-row { display: flex; gap: 7px; }
     .url-input {
-      flex: 1; min-width: 0; height: 42px; padding: 0 13px;
+      flex: 1; min-width: 0; height: 40px; padding: 0 13px;
       border: 1px solid #353b4a; border-radius: 9px;
-      background: #111319; color: var(--text); font-size: 13.5px; outline: none;
+      background: #111319; color: var(--text); font-size: 13px; outline: none;
     }
     .url-input:focus { border-color: var(--accent); }
     .btn {
-      height: 42px; padding: 0 16px; border-radius: 9px; border: 1px solid var(--border);
-      background: var(--panel-2); color: var(--text); font-size: 13px; font-weight: 650;
+      height: 40px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--panel-2); color: var(--text); font-size: 12.5px; font-weight: 650;
       cursor: pointer; white-space: nowrap; transition: .15s;
     }
+    .btn.sm { height: 28px; padding: 0 10px; font-size: 11.5px; border-radius: 7px; }
     .btn:hover:not(:disabled) { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+    .btn.add-btn { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #191224; font-weight: 750; }
     .btn.primary:hover:not(:disabled) { filter: brightness(1.07); }
     .btn:disabled { opacity: .48; cursor: not-allowed; }
 
+    .staged-box { margin-top: 10px; border: 1px solid #282d38; border-radius: 10px; background: #12151c; padding: 8px; }
+    .staged-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); font-weight: 700; padding: 0 4px 6px; border-bottom: 1px solid #222631; margin-bottom: 6px; }
+    .staged-list { display: flex; flex-direction: column; gap: 4px; max-height: 145px; overflow-y: auto; }
+    .staged-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; background: #181c25; font-size: 12px; }
+    .staged-num { width: 20px; height: 20px; border-radius: 5px; background: var(--accent-soft); color: var(--accent-text); display: grid; place-items: center; font-size: 10.5px; font-weight: 700; flex: none; }
+    .staged-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #d5dae6; }
+    .staged-del { border: 0; background: none; color: #8c93a4; cursor: pointer; font-size: 14px; padding: 0 4px; }
+    .staged-del:hover { color: var(--err); }
+
     .preview {
       display: flex; gap: 14px; align-items: center;
-      margin-top: 12px; padding: 11px;
+      margin-top: 10px; padding: 10px;
       border-radius: 10px; background: #12151c; border: 1px solid #272c37;
     }
-    .preview img { width: 136px; height: 78px; object-fit: cover; border-radius: 7px; background: #0c0e13; flex: none; }
+    .preview img { width: 124px; height: 70px; object-fit: cover; border-radius: 7px; background: #0c0e13; flex: none; }
     .preview-meta { min-width: 0; }
-    .preview-meta strong { display: block; font-size: 14px; line-height: 1.3; margin-bottom: 4px; }
-    .preview-meta span { font-size: 12px; color: var(--muted); }
+    .preview-meta strong { display: block; font-size: 13.5px; line-height: 1.3; margin-bottom: 3px; }
+    .preview-meta span { font-size: 11.5px; color: var(--muted); }
 
-    .field { margin-bottom: 14px; }
-    .field label { display: block; font-size: 11px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); margin-bottom: 7px; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 11px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
     .segmented { display: flex; gap: 6px; flex-wrap: wrap; }
     .seg-btn {
-      flex: 1; min-width: 82px; padding: 9px 10px; border-radius: 8px;
+      flex: 1; min-width: 82px; padding: 8px 10px; border-radius: 8px;
       border: 1px solid var(--border); background: #13161d; color: #aeb4c3;
-      font-size: 12.5px; font-weight: 650; cursor: pointer; text-align: center;
+      font-size: 12px; font-weight: 650; cursor: pointer; text-align: center;
     }
     .seg-btn.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 
-    .custom-dir { margin-top: 8px; width: 100%; height: 36px; padding: 0 11px; border-radius: 8px; border: 1px solid #353b4a; background: #111319; color: var(--text); font-size: 12px; }
-    .hint { font-size: 11.5px; color: var(--muted); margin-top: 8px; line-height: 1.45; }
-    .err-box { margin-top: 10px; padding: 9px 12px; border-radius: 8px; background: #331921; border: 1px solid #6b293c; color: #ffb4c0; font-size: 12.5px; }
+    .custom-dir { margin-top: 7px; width: 100%; height: 34px; padding: 0 11px; border-radius: 8px; border: 1px solid #353b4a; background: #111319; color: var(--text); font-size: 12px; }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.45; }
+    .err-box { margin-top: 9px; padding: 8px 11px; border-radius: 8px; background: #331921; border: 1px solid #6b293c; color: #ffb4c0; font-size: 12px; }
 
     .queue-list { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; }
     .job-card {
-      padding: 11px 12px; border-radius: 10px;
+      padding: 10px 12px; border-radius: 10px;
       background: #13161d; border: 1px solid #282d38;
     }
-    .job-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
-    .job-title { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .job-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+    .job-title { font-size: 12.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .pill {
-      font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 12px;
+      font-size: 9.5px; font-weight: 700; padding: 2px 7px; border-radius: 12px;
       background: var(--accent-soft); color: var(--accent-text); flex: none; text-transform: uppercase;
     }
     .pill.done { background: #143329; color: var(--ok); }
     .pill.error { background: #361922; color: var(--err); }
     .job-sub { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
-    .bar { height: 5px; border-radius: 4px; background: #262b36; overflow: hidden; margin: 7px 0; }
+    .bar { height: 5px; border-radius: 4px; background: #262b36; overflow: hidden; margin: 6px 0; }
     .bar i { display: block; height: 100%; background: var(--accent); transition: width .25s ease; }
     .bar.done i { background: var(--ok); }
-    .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 36px 12px; border: 1px dashed #2d3240; border-radius: 10px; }
+    .empty { color: var(--muted); font-size: 12.5px; text-align: center; padding: 36px 12px; border: 1px dashed #2d3240; border-radius: 10px; }
 
     @media (max-width: 900px) {
       body { overflow: auto; }
@@ -163,12 +175,26 @@
   <main class="workspace">
     <div class="col">
       <section class="card">
-        <div class="kicker">01 / MEDIA LINK</div>
-        <h2>Paste YouTube or media URL</h2>
+        <div class="card-head">
+          <div>
+            <div class="kicker">01 / MEDIA LINKS (BATCH READY)</div>
+            <h2>Add up to 25 links at once</h2>
+          </div>
+        </div>
         <div class="url-row">
-          <input id="urlInput" class="url-input" type="url" placeholder="https://www.youtube.com/watch?v=..." />
+          <input id="urlInput" class="url-input" type="url" placeholder="Paste link and press Enter or click + Add..." />
+          <button id="addBtn" class="btn add-btn">+ Add</button>
           <button id="inspectBtn" class="btn">Inspect</button>
         </div>
+
+        <div id="stagedBox" class="staged-box" style="display:none">
+          <div class="staged-head">
+            <span id="stagedCount">0 links ready</span>
+            <button id="clearStagedBtn" class="btn sm">Clear list</button>
+          </div>
+          <div id="stagedList" class="staged-list"></div>
+        </div>
+
         <div id="previewBox" class="preview" style="display:none">
           <img id="prevThumb" alt="Thumbnail" />
           <div class="preview-meta">
@@ -180,8 +206,12 @@
       </section>
 
       <section class="card">
-        <div class="kicker">02 / FORMAT & QUALITY</div>
-        <h2>Configure download</h2>
+        <div class="card-head">
+          <div>
+            <div class="kicker">02 / FORMAT & QUALITY</div>
+            <h2>Configure download</h2>
+          </div>
+        </div>
 
         <div class="field">
           <label>Type</label>
@@ -237,16 +267,21 @@
         </div>
 
         <button id="downloadBtn" class="btn primary" style="width:100%">Download Now</button>
-        <p class="hint">Files saved to <strong>Desktop\Music</strong> automatically appear inside Practice Studio's sidebar for 1-click stem separation. Use only for public/non-DRM content you have permission to download.</p>
+        <p class="hint">Queue up to 10–25 links with <strong>+ Add</strong> and download them together (3 concurrent streams + auto-queue). Files saved to <strong>Desktop\Music</strong> auto-appear in Practice Studio.</p>
       </section>
     </div>
 
     <div class="col">
       <section class="card" style="flex:1;display:flex;flex-direction:column;min-height:0">
-        <div class="kicker">03 / QUEUE</div>
-        <h2>Downloads</h2>
+        <div class="card-head">
+          <div>
+            <div class="kicker">03 / QUEUE</div>
+            <h2>Downloads</h2>
+          </div>
+          <button id="clearDoneBtn" class="btn sm">Clear Done</button>
+        </div>
         <div id="queueList" class="queue-list">
-          <div class="empty">No downloads yet. Paste a link on the left to start!</div>
+          <div class="empty">No downloads yet. Paste links on the left and click + Add or Download Now!</div>
         </div>
       </section>
     </div>
@@ -260,6 +295,7 @@
       video_quality: '1080',
       destination: 'music',
     };
+    let stagedUrls = [];
 
     const $ = id => document.getElementById(id);
 
@@ -294,6 +330,62 @@
       box.style.display = msg ? '' : 'none';
     }
 
+    function renderStaged() {
+      const box = $('stagedBox');
+      const list = $('stagedList');
+      const btn = $('downloadBtn');
+      if (!stagedUrls.length) {
+        box.style.display = 'none';
+        btn.textContent = 'Download Now';
+        return;
+      }
+      box.style.display = '';
+      $('stagedCount').textContent = `${stagedUrls.length} link${stagedUrls.length > 1 ? 's' : ''} ready`;
+      btn.textContent = `Download All (${stagedUrls.length})`;
+      list.innerHTML = stagedUrls.map((u, i) => `
+        <div class="staged-item">
+          <span class="staged-num">${i + 1}</span>
+          <span class="staged-url" title="${u}">${u}</span>
+          <button class="staged-del" data-idx="${i}" title="Remove">×</button>
+        </div>
+      `).join('');
+    }
+
+    function addUrlToBatch() {
+      const raw = $('urlInput').value.trim();
+      if (!raw) return;
+      const candidates = raw.split(/\s+/).map(s => s.trim()).filter(s => s.startsWith('http://') || s.startsWith('https://'));
+      if (!candidates.length) {
+        showErr('Please paste a valid http/https URL.');
+        return;
+      }
+      showErr('');
+      for (const u of candidates) {
+        if (stagedUrls.length >= 25) break;
+        if (!stagedUrls.includes(u)) stagedUrls.push(u);
+      }
+      $('urlInput').value = '';
+      renderStaged();
+    }
+
+    $('addBtn').addEventListener('click', addUrlToBatch);
+    $('urlInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addUrlToBatch();
+      }
+    });
+    $('stagedList').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-idx]');
+      if (!btn) return;
+      stagedUrls.splice(Number(btn.dataset.idx), 1);
+      renderStaged();
+    });
+    $('clearStagedBtn').addEventListener('click', () => {
+      stagedUrls = [];
+      renderStaged();
+    });
+
     function fmtDur(sec) {
       if (!sec) return '';
       const m = Math.floor(sec / 60), s = sec % 60;
@@ -301,7 +393,7 @@
     }
 
     async function inspect() {
-      const url = $('urlInput').value.trim();
+      const url = $('urlInput').value.trim() || stagedUrls[stagedUrls.length - 1] || '';
       if (!url) return;
       showErr('');
       $('inspectBtn').disabled = true;
@@ -329,25 +421,30 @@
     }
 
     $('inspectBtn').addEventListener('click', inspect);
-    $('urlInput').addEventListener('paste', () => setTimeout(inspect, 80));
 
     $('downloadBtn').addEventListener('click', async () => {
-      const url = $('urlInput').value.trim();
-      if (!url) { showErr('Paste a valid URL first.'); return; }
+      const typed = $('urlInput').value.trim();
+      const urls = [...stagedUrls];
+      if (typed && typed.startsWith('http') && !urls.includes(typed)) urls.push(typed);
+      if (!urls.length) { showErr('Paste a valid URL or click + Add first.'); return; }
+
       showErr('');
       $('downloadBtn').disabled = true;
       try {
-        const res = await fetch('/api/download', {
+        const res = await fetch('/api/download/batch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            url,
+            urls,
             ...state,
             custom_dir: $('customDir').value.trim() || null,
           }),
         });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Failed to start download');
+        if (!res.ok) throw new Error(data.detail || 'Failed to start downloads');
+        stagedUrls = [];
+        $('urlInput').value = '';
+        renderStaged();
         await pollQueue();
       } catch (e) {
         showErr(e.message);
@@ -356,13 +453,18 @@
       }
     });
 
+    $('clearDoneBtn').addEventListener('click', async () => {
+      await fetch('/api/downloads/clear', { method: 'POST' });
+      await pollQueue();
+    });
+
     async function pollQueue() {
       try {
         const res = await fetch('/api/downloads');
         const jobs = await res.json();
         const list = $('queueList');
         if (!jobs.length) {
-          list.innerHTML = '<div class="empty">No downloads yet. Paste a link on the left to start!</div>';
+          list.innerHTML = '<div class="empty">No downloads yet. Paste links on the left and click + Add or Download Now!</div>';
           return;
         }
         list.innerHTML = jobs.map(j => `
