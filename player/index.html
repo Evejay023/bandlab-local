@@ -193,12 +193,17 @@
     .queue-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
 
     .track-item {
-      display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 9px;
+      display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 9px;
       background: #13161d; border: 1px solid #262b36; cursor: pointer; transition: .13s;
     }
     .track-item:hover { border-color: #3f4659; background: #191d27; }
     .track-item.playing { border-color: var(--accent); background: var(--accent-soft); }
-    .track-item img { width: 50px; height: 30px; object-fit: cover; border-radius: 5px; background: #0c0e13; flex: none; }
+    .track-item.dragging { opacity: .35; cursor: grabbing; }
+    .track-item.drag-over-top { border-top-color: var(--accent); box-shadow: inset 0 2px 0 var(--accent); }
+    .track-item.drag-over-bottom { border-bottom-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+    .track-grip { color: #676f82; font-size: 13px; letter-spacing: -1px; cursor: grab; user-select: none; flex: none; padding: 0 2px; }
+    .track-item:hover .track-grip { color: #aeb6c9; }
+    .track-item img { width: 50px; height: 30px; object-fit: cover; border-radius: 5px; background: #0c0e13; flex: none; pointer-events: none; }
     .track-info { flex: 1; min-width: 0; }
     .track-info strong { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .track-info small { display: block; font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -831,7 +836,8 @@
         return;
       }
       el.innerHTML = queue.map((t, i) => `
-        <div class="track-item ${i === currentIndex ? 'playing' : ''}" data-idx="${i}">
+        <div class="track-item ${i === currentIndex ? 'playing' : ''}" data-idx="${i}" draggable="true">
+          <span class="track-grip" title="Drag to reorder">⋮⋮</span>
           <img src="${t.thumbnail}" alt="" />
           <div class="track-info">
             <strong title="${t.title}">${i + 1}. ${t.title}</strong>
@@ -1445,6 +1451,71 @@
       }
       const row = e.target.closest('.track-item[data-idx]');
       if (row) playAt(Number(row.dataset.idx));
+    });
+
+    // --- Drag & Drop Queue Reordering ---
+    let dragTrackIdx = null;
+    function clearDragIndicators() {
+      $('queueList').querySelectorAll('.track-item').forEach(el => {
+        el.classList.remove('dragging', 'drag-over-top', 'drag-over-bottom');
+      });
+    }
+    $('queueList').addEventListener('dragstart', e => {
+      const row = e.target.closest('.track-item[data-idx]');
+      if (!row) return;
+      dragTrackIdx = Number(row.dataset.idx);
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(dragTrackIdx));
+      requestAnimationFrame(() => row.classList.add('dragging'));
+    });
+    $('queueList').addEventListener('dragover', e => {
+      if (dragTrackIdx === null) return;
+      const row = e.target.closest('.track-item[data-idx]');
+      if (!row) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const rect = row.getBoundingClientRect();
+      const isTop = e.clientY < rect.top + rect.height / 2;
+      $('queueList').querySelectorAll('.drag-over-top, .drag-over-bottom').forEach(el => {
+        if (el !== row) el.classList.remove('drag-over-top', 'drag-over-bottom');
+      });
+      row.classList.toggle('drag-over-top', isTop);
+      row.classList.toggle('drag-over-bottom', !isTop);
+    });
+    $('queueList').addEventListener('drop', e => {
+      if (dragTrackIdx === null) return;
+      const row = e.target.closest('.track-item[data-idx]');
+      e.preventDefault();
+      e.stopPropagation();
+      if (!row) { clearDragIndicators(); dragTrackIdx = null; return; }
+      const fromIdx = dragTrackIdx;
+      const targetIdx = Number(row.dataset.idx);
+      const rect = row.getBoundingClientRect();
+      const isTop = e.clientY < rect.top + rect.height / 2;
+      clearDragIndicators();
+      dragTrackIdx = null;
+      if (fromIdx === targetIdx) return;
+
+      let insertIdx = isTop ? targetIdx : targetIdx + 1;
+      if (fromIdx < insertIdx) insertIdx -= 1;
+      if (insertIdx === fromIdx) return;
+
+      const playingTrack = currentIndex >= 0 ? queue[currentIndex] : null;
+      const [moved] = queue.splice(fromIdx, 1);
+      queue.splice(insertIdx, 0, moved);
+      if (playingTrack) {
+        currentIndex = queue.indexOf(playingTrack);
+        const cur = queue[currentIndex];
+        if (cur) {
+          $('nowChannel').textContent = `${cur.channel || 'YouTube'}${cur.duration ? ' · ' + fmtDur(cur.duration) : ''} · Track ${currentIndex + 1} of ${queue.length}`;
+        }
+      }
+      renderQueue();
+      showToast(`↕ Moved to #${insertIdx + 1}`, moved.title, 'info', { duration: 2200 });
+    });
+    $('queueList').addEventListener('dragend', () => {
+      clearDragIndicators();
+      dragTrackIdx = null;
     });
 
     async function loadSetlists() {
