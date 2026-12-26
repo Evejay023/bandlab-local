@@ -343,3 +343,12 @@ footer select{margin-left:5px;border:1px solid #343842;border-radius:5px;padding
 @media (max-width: 1080px){
   .studio-body.mixer-right{grid-template-columns:minmax(0,1fr);overflow-y:auto}
 }
+@media (max-width: 960px){
+  html,body,#root{height:auto;min-height:100%;overflow-y:auto;overflow-x:hidden}
+  .app-shell{height:auto;min-height:100vh;width:100%;overflow:visible}
+  .main{height:auto;min-height:100vh;overflow:visible;padding:10px 10px 24px}
+  .sidebar{position:fixed;left:0;top:0;bottom:0;z-index:45;box-shadow:0 0 40px #000000b8}
+  .page-header,.transport,.section-heading,.header-actions{flex-wrap:wrap;gap:6px}
+  .studio-body{overflow:visible;height:auto}
+  .mixer-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+}

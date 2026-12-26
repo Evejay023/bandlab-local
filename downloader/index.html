@@ -176,9 +176,24 @@
     .bar.done i { background: var(--ok); }
     .empty { color: var(--muted); font-size: 12.5px; text-align: center; padding: 36px 12px; border: 1px dashed #2d3240; border-radius: 10px; }
 
-    @media (max-width: 900px) {
-      body { overflow: auto; }
-      .workspace { grid-template-columns: 1fr; overflow: visible; }
+    @media (max-width: 980px) {
+      html, body { height: auto; min-height: 100%; overflow-y: auto; overflow-x: hidden; }
+      .topbar { height: auto; min-height: 54px; padding: 8px 12px; gap: 8px; flex-wrap: wrap; }
+      .nav-links { flex-wrap: wrap; gap: 5px; }
+      .nav-btn { padding: 6px 9px; font-size: 11.5px; }
+      .workspace {
+        grid-template-columns: 1fr; flex: none; height: auto;
+        overflow: visible; padding: 12px 12px 24px; gap: 12px;
+      }
+      .col { overflow: visible; flex: none; }
+      .queue-list { max-height: 420px; overflow-y: auto; }
+    }
+    @media (max-width: 560px) {
+      .url-row { flex-wrap: wrap; }
+      .url-input { flex: 1 1 100%; }
+      .url-row .btn { flex: 1; }
+      .preview { flex-direction: column; align-items: flex-start; }
+      .preview img { width: 100%; height: auto; aspect-ratio: 16 / 9; }
     }
   </style>
 </head>

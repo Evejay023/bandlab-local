@@ -307,9 +307,33 @@
     .toast-action:hover { border-color: var(--accent); background: var(--accent-soft); }
     @keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
 
-    @media (max-width: 1040px) {
-      body { overflow: auto; }
-      .workspace, .player-stage { grid-template-columns: 1fr; overflow: visible; }
+    @media (max-width: 1180px) {
+      html, body { height: auto; min-height: 100%; overflow-y: auto; overflow-x: hidden; }
+      .topbar { height: auto; min-height: 52px; padding: 8px 12px; gap: 8px; flex-wrap: wrap; }
+      .nav-links { flex-wrap: wrap; gap: 5px; }
+      .nav-btn { padding: 5px 9px; font-size: 11.5px; }
+      .workspace {
+        display: flex; flex-direction: column; flex: none;
+        height: auto; overflow: visible; padding: 10px 12px 24px; gap: 10px;
+      }
+      .col, .center-col, .player-stage, .video-card, .charts-card, .queue-card {
+        flex: none; height: auto; min-height: 0; overflow: visible;
+      }
+      .player-stage { display: flex; flex-direction: column; gap: 10px; order: -1; }
+      .yt-wrap { max-height: 360px; }
+      .controls { flex-wrap: wrap; gap: 6px; }
+      .queue-list { max-height: 320px; overflow-y: auto; }
+      .charts-list { max-height: 240px; overflow-y: auto; }
+    }
+    @media (max-width: 720px) {
+      .charts-split { grid-template-columns: 1fr; }
+      .ocr-modal-body { grid-template-columns: 1fr; }
+      .cand-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .toast-stack { left: 10px; right: 10px; bottom: 10px; width: auto; }
+    }
+    @media (max-width: 480px) {
+      .cand-grid { grid-template-columns: 1fr; }
+      .ocr-drop { flex-direction: column; align-items: flex-start; }
     }
   </style>
 </head>
