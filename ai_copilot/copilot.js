@@ -102,7 +102,10 @@
         <strong>✨ BandLab Neural AI Copilot</strong>
         <small id="blAiSub">RTX 4050 Trained · Cross-App (${CURRENT_APP.toUpperCase()})</small>
       </div>
-      <button id="blAiClose" style="border:1px solid #343a4d;background:#222736;color:#cbd2e2;border-radius:7px;padding:4px 8px;cursor:pointer;font-size:11px">✕</button>
+      <div style="display:flex;gap:5px;align-items:center">
+        <button id="blAiClear" title="Clear chat history" style="border:1px solid #343a4d;background:#222736;color:#cbd2e2;border-radius:7px;padding:4px 8px;cursor:pointer;font-size:11px">🗑 Clear</button>
+        <button id="blAiClose" style="border:1px solid #343a4d;background:#222736;color:#cbd2e2;border-radius:7px;padding:4px 8px;cursor:pointer;font-size:11px">✕</button>
+      </div>
     </div>
     <div class="bl-ai-tabs">
       <button class="bl-ai-tab active" data-bl-tab="chat">💬 Command AI</button>
@@ -197,9 +200,44 @@
     }
   }
 
+  const WELCOME_HTML = 'Kumusta! Ako ang local <b>BandLab AI</b> mo (<b>Google Gemma 3 4B</b> + <b>RTX 4050 Neural Command Brain</b>). Pwede ka magtanong ng kahit ano (chords, mixing, worship lineup, music theory) o utusan akong mag-mute/solo, gumawa ng beat, mag-search, o mag-download!';
+
+  async function restoreSharedHistory() {
+    try {
+      const res = await fetch(`${AI_BASE}/api/ai/history`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const msgs = Array.isArray(data.messages) ? data.messages : [];
+      if (!msgs.length) return;
+      chatEl.innerHTML = `<div class="bl-msg ai">${WELCOME_HTML}</div>`;
+      chatHistory.length = 0;
+      for (const m of msgs) {
+        chatHistory.push({ role: m.role, content: m.content });
+        if (m.role === 'user') {
+          addMsg('user', m.content);
+        } else {
+          let meta = m.meta ? `<span>${m.meta}</span>` : '';
+          if (m.cross_app && m.target_url) {
+            meta += `<a class="bl-msg-link" href="${m.target_url}" target="_blank">Open ${(m.target_app || '').toUpperCase()} ↗</a>`;
+          }
+          addMsg('ai', m.content, meta);
+        }
+      }
+    } catch { /* ignore when AI server offline */ }
+  }
+
+  drawer.querySelector('#blAiClear').addEventListener('click', async () => {
+    try { await fetch(`${AI_BASE}/api/ai/history`, { method: 'DELETE' }); } catch { /* ignore */ }
+    chatHistory.length = 0;
+    chatEl.innerHTML = `<div class="bl-msg ai">${WELCOME_HTML}</div>`;
+  });
+
   fab.addEventListener('click', () => {
     drawer.classList.toggle('open');
-    if (drawer.classList.contains('open')) inputEl.focus();
+    if (drawer.classList.contains('open')) {
+      void restoreSharedHistory();
+      inputEl.focus();
+    }
   });
   drawer.querySelector('#blAiClose').addEventListener('click', () => drawer.classList.remove('open'));
   drawer.querySelector('#blAiForm').addEventListener('submit', e => { e.preventDefault(); void sendPrompt(inputEl.value); });
@@ -279,4 +317,5 @@
   }, 2200);
 
   void loadStats();
+  void restoreSharedHistory();
 })();

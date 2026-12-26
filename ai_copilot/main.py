@@ -59,6 +59,33 @@ _train_lock = asyncio.Lock()
 
 # Cross-App Command Bus (app_name -> list of pending actions)
 PENDING_BUS: dict[str, list[dict[str, Any]]] = defaultdict(list)
+CHAT_HISTORY_PATH = BASE_DIR / "chat_history.json"
+
+
+def _load_chat_history() -> list[dict[str, Any]]:
+    if not CHAT_HISTORY_PATH.exists():
+        return []
+    try:
+        raw = json.loads(CHAT_HISTORY_PATH.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, list) else []
+    except Exception:
+        return []
+
+
+def _append_chat_history(user_text: str, ai_reply: str, meta: str = "", target_app: str = "", target_url: str = "", cross_app: bool = False) -> None:
+    items = _load_chat_history()
+    now = time.time()
+    items.append({"role": "user", "content": user_text, "ts": now})
+    items.append({
+        "role": "assistant",
+        "content": ai_reply,
+        "meta": meta,
+        "target_app": target_app,
+        "target_url": target_url,
+        "cross_app": cross_app,
+        "ts": now,
+    })
+    CHAT_HISTORY_PATH.write_text(json.dumps(items[-80:], indent=2), encoding="utf-8")
 
 APP_PORTS = {
     "studio": "http://localhost:5173",
@@ -365,6 +392,18 @@ async def poll_bus(app_name: str):
     return {"app": app_name, "actions": items}
 
 
+@app.get("/api/ai/history")
+async def get_chat_history():
+    return {"messages": _load_chat_history()}
+
+
+@app.delete("/api/ai/history")
+async def clear_chat_history():
+    if CHAT_HISTORY_PATH.exists():
+        CHAT_HISTORY_PATH.unlink(missing_ok=True)
+    return {"status": "cleared"}
+
+
 @app.post("/api/ai/teach")
 async def teach_ai(req: TeachRequest):
     if req.intent not in INTENTS:
@@ -406,7 +445,10 @@ async def handle_command(req: CommandRequest):
         or len(prompt.split()) <= 2 and p_low in ("hi", "hi?", "hello", "hey", "yo", "kamusta", "kumusta", "sino ka", "thanks", "salamat")
     )
     if looks_like_question:
-        llm_reply, llm_model = await asyncio.to_thread(_ask_ollama_sync, prompt, req.history, req.current_app, req.app_context)
+        server_hist = [{"role": m["role"], "content": m["content"]} for m in _load_chat_history()[-10:] if m.get("role") in ("user", "assistant")]
+        llm_reply, llm_model = await asyncio.to_thread(_ask_ollama_sync, prompt, req.history or server_hist, req.current_app, req.app_context)
+        meta_label = f"🤖 {llm_model} · Local RTX 4050"
+        _append_chat_history(prompt, llm_reply, meta=meta_label)
         return {
             "intent": "general_chat",
             "confidence": confidence,
@@ -609,6 +651,15 @@ async def handle_command(req: CommandRequest):
             "ts": time.time(),
         })
         PENDING_BUS[target_app] = PENDING_BUS[target_app][-10:]
+
+    _append_chat_history(
+        prompt,
+        reply,
+        meta=f"🧠 {intent} ({int(confidence * 100)}%)",
+        target_app=target_app,
+        target_url=APP_PORTS.get(target_app, ""),
+        cross_app=cross_app,
+    )
 
     return {
         "intent": intent,
