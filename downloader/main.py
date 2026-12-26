@@ -332,3 +332,16 @@ async def clear_finished_downloads():
 @app.get("/api/downloads", response_model=list[DownloadJob])
 async def list_downloads() -> list[DownloadJob]:
     return sorted(JOBS.values(), key=lambda j: j.created_at, reverse=True)[:40]
+
+
+# Optional local-only private Director Mode module (gitignored, never pushed to public GitHub)
+try:
+    from director_private.director_engine import build_director_router  # type: ignore
+
+    app.include_router(
+        build_director_router(JOBS, DOWNLOAD_SEMAPHORE, _resolve_save_dir, DownloadJob)
+    )
+except ImportError:
+    @app.get("/api/director/status")
+    async def director_status_unavailable():
+        return {"available": False, "authenticated": False}

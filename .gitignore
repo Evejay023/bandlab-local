@@ -7,6 +7,8 @@ backend/models_cache/
 backend/library_config.json
 downloader/__pycache__/
 downloader/**/__pycache__/
+downloader/director_private/
+downloader/.env
 *.pyc
 *.pyo
 

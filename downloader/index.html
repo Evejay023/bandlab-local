@@ -48,14 +48,39 @@
     .brand em { font-style: normal; color: var(--accent); }
     .brand small { font-size: 9px; letter-spacing: 1.5px; color: var(--muted); font-weight: 700; }
 
-    .nav-links { display: flex; gap: 8px; }
+    .nav-links { display: flex; gap: 8px; align-items: center; }
     .nav-btn {
       padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
       background: var(--panel-2); color: #c7ccd9; font-size: 12.5px; font-weight: 600;
       text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
-      transition: .15s;
+      cursor: pointer; transition: .15s;
     }
     .nav-btn:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+    .nav-btn.director-btn { border-color: #6b5323; background: #292214; color: #fcd34d; }
+    .nav-btn.director-btn.unlocked { border-color: #f59e0b; background: #3b2d12; color: #fde68a; box-shadow: 0 0 18px #f59e0b33; }
+
+    body.director-active {
+      --accent: #fbbf24;
+      --accent-soft: #312714;
+      --accent-border: #785a20;
+      --accent-text: #fde68a;
+    }
+    .director-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 12px; border-radius: 9px;
+      background: #2b2313; border: 1px solid #755821; color: #fde68a;
+      font-size: 12px; margin-bottom: 10px;
+    }
+    .director-toggles { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; padding: 9px 11px; border-radius: 9px; background: #14171f; border: 1px solid #352d1c; font-size: 12px; color: #e2d5b0; }
+    .director-toggles label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    .modal-backdrop { position: fixed; inset: 0; background: #07080cc8; backdrop-filter: blur(5px); display: grid; place-items: center; z-index: 60; padding: 16px; }
+    .modal-card { width: 100%; max-width: 420px; background: #171a21; border: 1px solid #3c3322; border-radius: 14px; padding: 18px; box-shadow: 0 24px 60px #00000090; }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 10px; border-bottom: 1px solid #282d38; margin-bottom: 12px; }
+    .modal-head strong { font-size: 15px; color: #fde68a; display: block; }
+    .modal-head small { font-size: 11px; color: var(--muted); }
+    .otp-input { width: 100%; height: 46px; text-align: center; letter-spacing: 8px; font-size: 20px; font-weight: 800; border-radius: 9px; border: 1px solid #4d4026; background: #111319; color: #fde68a; margin: 10px 0; outline: none; }
+    .otp-input:focus { border-color: #fbbf24; }
+    .otp-msg { font-size: 12px; color: #a7f3d0; margin-top: 8px; line-height: 1.4; }
 
     .workspace {
       flex: 1; min-height: 0;
@@ -167,6 +192,7 @@
       </div>
     </div>
     <nav class="nav-links">
+      <button id="directorBtn" class="nav-btn director-btn" style="display:none">Director Mode 🔐</button>
       <a class="nav-btn" href="http://localhost:5173">Practice Studio ↗</a>
       <a class="nav-btn" href="http://localhost:5174">Production Workshop ↗</a>
     </nav>
@@ -243,17 +269,29 @@
           </div>
         </div>
 
+        <div id="directorBanner" class="director-banner" style="display:none">
+          <span><strong>DIRECTOR MODE UNLOCKED</strong> · Cross-Platform (YT, TikTok, IG, FB, X, SoundCloud, Vimeo, Bandcamp + 1,000 sites)</span>
+          <button id="lockDirectorBtn" class="btn sm">Lock</button>
+        </div>
+
         <div id="videoOptions" style="display:none">
           <div class="field">
             <label>Video Quality (MP4 Resolution)</label>
             <div class="segmented" id="videoQualGroup">
               <button class="seg-btn" data-val="best">Best Available</button>
+              <button class="seg-btn director-only" data-val="2160" style="display:none">4K (2160p)</button>
+              <button class="seg-btn director-only" data-val="1440" style="display:none">2K (1440p)</button>
               <button class="seg-btn active" data-val="1080">1080p Full HD</button>
               <button class="seg-btn" data-val="720">720p HD</button>
               <button class="seg-btn" data-val="480">480p</button>
               <button class="seg-btn" data-val="360">360p</button>
             </div>
           </div>
+        </div>
+
+        <div id="directorToggles" class="director-toggles" style="display:none">
+          <label><input type="checkbox" id="allowPlaylistChk" /> Allow Full Playlist Download</label>
+          <label><input type="checkbox" id="embedMetaChk" checked /> Embed Cover Art & Metadata</label>
         </div>
 
         <div class="field">
@@ -287,6 +325,26 @@
     </div>
   </main>
 
+  <div id="directorModal" class="modal-backdrop" style="display:none">
+    <div class="modal-card" role="dialog" aria-label="Director Mode Login">
+      <div class="modal-head">
+        <div>
+          <strong>Director Mode — Gmail OTP</strong>
+          <small id="directorEmailHint">Exclusive local-only cross-platform mode</small>
+        </div>
+        <button id="closeDirectorModal" class="btn sm">Close</button>
+      </div>
+      <p style="font-size:12px;color:#aeb5c5;margin:0 0 10px;line-height:1.45">
+        Click below to send a 6-digit verification code to your private Gmail account.
+      </p>
+      <button id="sendOtpBtn" class="btn add-btn" style="width:100%">Send 6-Digit Code to Gmail</button>
+      <input id="otpInput" class="otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" />
+      <button id="verifyOtpBtn" class="btn primary" style="width:100%">Unlock Director Mode</button>
+      <div id="otpMsg" class="otp-msg" style="display:none"></div>
+      <div id="otpErr" class="err-box" style="display:none"></div>
+    </div>
+  </div>
+
   <script>
     const state = {
       media_type: 'audio',
@@ -296,6 +354,8 @@
       destination: 'music',
     };
     let stagedUrls = [];
+    let directorToken = sessionStorage.getItem('bandlab_director_token') || '';
+    let directorUnlocked = false;
 
     const $ = id => document.getElementById(id);
 
@@ -431,15 +491,19 @@
       showErr('');
       $('downloadBtn').disabled = true;
       try {
-        const res = await fetch('/api/download/batch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            urls,
-            ...state,
-            custom_dir: $('customDir').value.trim() || null,
-          }),
-        });
+        const endpoint = directorUnlocked ? '/api/director/download' : '/api/download/batch';
+        const headers = { 'Content-Type': 'application/json' };
+        if (directorUnlocked && directorToken) headers['X-Director-Token'] = directorToken;
+        const payload = {
+          urls,
+          ...state,
+          custom_dir: $('customDir').value.trim() || null,
+          ...(directorUnlocked ? {
+            allow_playlist: $('allowPlaylistChk').checked,
+            embed_metadata: $('embedMetaChk').checked,
+          } : {}),
+        };
+        const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(payload) });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Failed to start downloads');
         stagedUrls = [];
@@ -452,6 +516,96 @@
         $('downloadBtn').disabled = false;
       }
     });
+
+    function applyDirectorUI(unlocked) {
+      directorUnlocked = unlocked;
+      document.body.classList.toggle('director-active', unlocked);
+      $('directorBanner').style.display = unlocked ? 'flex' : 'none';
+      $('directorToggles').style.display = unlocked ? 'flex' : 'none';
+      document.querySelectorAll('.director-only').forEach(el => el.style.display = unlocked ? '' : 'none');
+      const btn = $('directorBtn');
+      btn.classList.toggle('unlocked', unlocked);
+      btn.textContent = unlocked ? 'Director Mode ★' : 'Director Mode 🔐';
+    }
+
+    async function checkDirectorStatus() {
+      try {
+        const headers = directorToken ? { 'X-Director-Token': directorToken } : {};
+        const res = await fetch('/api/director/status', { headers });
+        const data = await res.json();
+        if (data.available) {
+          $('directorBtn').style.display = 'inline-flex';
+          if (data.email_hint) $('directorEmailHint').textContent = `Code sent to ${data.email_hint}`;
+          applyDirectorUI(!!data.authenticated);
+        }
+      } catch { /* ignore */ }
+    }
+
+    $('directorBtn').addEventListener('click', () => {
+      if (directorUnlocked) return;
+      $('otpErr').style.display = 'none';
+      $('otpMsg').style.display = 'none';
+      $('directorModal').style.display = 'grid';
+    });
+    $('closeDirectorModal').addEventListener('click', () => { $('directorModal').style.display = 'none'; });
+    $('sendOtpBtn').addEventListener('click', async () => {
+      $('otpErr').style.display = 'none';
+      $('otpMsg').style.display = 'none';
+      $('sendOtpBtn').disabled = true;
+      $('sendOtpBtn').textContent = 'Sending code…';
+      try {
+        const res = await fetch('/api/director/request-otp', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Failed to send OTP');
+        $('otpMsg').textContent = `6-digit code sent to ${data.email_hint}! Expires in 5 minutes.`;
+        $('otpMsg').style.display = '';
+        $('otpInput').focus();
+      } catch (e) {
+        $('otpErr').textContent = e.message;
+        $('otpErr').style.display = '';
+      } finally {
+        $('sendOtpBtn').disabled = false;
+        $('sendOtpBtn').textContent = 'Send 6-Digit Code to Gmail';
+      }
+    });
+    $('verifyOtpBtn').addEventListener('click', async () => {
+      const code = $('otpInput').value.trim();
+      if (code.length !== 6) {
+        $('otpErr').textContent = 'Enter the 6-digit code from your Gmail.';
+        $('otpErr').style.display = '';
+        return;
+      }
+      $('otpErr').style.display = 'none';
+      $('verifyOtpBtn').disabled = true;
+      try {
+        const res = await fetch('/api/director/verify-otp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Invalid code');
+        directorToken = data.token;
+        sessionStorage.setItem('bandlab_director_token', directorToken);
+        applyDirectorUI(true);
+        $('otpInput').value = '';
+        $('directorModal').style.display = 'none';
+      } catch (e) {
+        $('otpErr').textContent = e.message;
+        $('otpErr').style.display = '';
+      } finally {
+        $('verifyOtpBtn').disabled = false;
+      }
+    });
+    $('lockDirectorBtn').addEventListener('click', async () => {
+      if (directorToken) {
+        await fetch('/api/director/logout', { method: 'POST', headers: { 'X-Director-Token': directorToken } }).catch(() => {});
+      }
+      directorToken = '';
+      sessionStorage.removeItem('bandlab_director_token');
+      applyDirectorUI(false);
+    });
+    checkDirectorStatus();
 
     $('clearDoneBtn').addEventListener('click', async () => {
       await fetch('/api/downloads/clear', { method: 'POST' });
