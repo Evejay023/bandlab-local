@@ -2131,6 +2131,20 @@
         if (cmd.action === 'player_search_play' && p.query) {
           $('artistSearchInput').value = p.query;
           await runLiveCatalogSearch(p.query, 30);
+          if ((p.autoplay || p.enqueue) && liveSearchState.results.length) {
+            const top = liveSearchState.results[0];
+            if (top && top.video_id) {
+              const existingIdx = queue.findIndex(x => x.video_id === top.video_id);
+              if (existingIdx >= 0) {
+                if (p.autoplay) playAt(existingIdx);
+              } else {
+                const idx = queue.length;
+                queue.push(top);
+                if (p.autoplay || currentIndex === -1) playAt(idx);
+                else renderQueue();
+              }
+            }
+          }
         } else if (cmd.action === 'player_ai_dj') {
           if (p.cmd === 'toggle_autodj') $('autoDjToggle').click();
           else if (p.mood) { $('djMoodInput').value = p.mood; await runAiDj(p.mood, 5, false); }

@@ -135,14 +135,19 @@ def enhance_music_query(raw_query: str) -> dict[str, Any]:
     if _search_vec is None or _kb_matrix is None:
         _load_brain()
 
-    # Strip command filler words for cleaner music search
+    # Strip leading & trailing command filler words so "search emanul add to que and play it" -> "emanul"
     cleaned = re.sub(
-        r"^(?:please|paki|pakisuyo|hey ai|bandlab|boss|hanap(?:in)?\s*(?:ka|mo)?\s*(?:ng)?\s*(?:kanta|song|music)?\s*(?:ni|ng|by)?|search|find|play|patugtog(?:in)?\s*(?:ka|mo)?\s*(?:ng|si)?|songs?\s*(?:by|ni|ng))\s+",
+        r"^(?:please|paki|pakisuyo|hey ai|bandlab|boss|hanap(?:in)?\s*(?:ka|mo)?\s*(?:ng)?\s*(?:kanta|song|music)?\s*(?:ni|ng|by)?|search(?:\s+for)?|find|play|patugtog(?:in)?\s*(?:ka|mo)?\s*(?:ng|si)?|songs?\s*(?:by|ni|ng))\s+",
         "",
         q,
         flags=re.IGNORECASE,
     ).strip()
-    cleaned = re.sub(r"\s+(?:songs?|music|tracks?|please|pls|po|agad|now)$", "", cleaned, flags=re.IGNORECASE).strip() or q
+    cleaned = re.sub(
+        r"\s*(?:(?:and|at|tapos|then)?\s*(?:add\s+to\s+que(?:ue)?|lagay\s+sa\s+que(?:ue)?|que(?:ue)?\s*it|play\s*it|i\s*play|patugtugin|songs?|music|tracks?|please|pls|po|agad|now))+\s*$",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip() or cleaned
 
     q_vec = _search_vec.transform([cleaned.lower()])
     sims = cosine_similarity(q_vec, _kb_matrix)[0]
@@ -153,14 +158,22 @@ def enhance_music_query(raw_query: str) -> dict[str, Any]:
     related_songs: list[str] = []
     enhanced = cleaned
 
-    if best_score >= 0.28:
+    if best_score >= 0.25:
         row = _kb_rows[best_idx]
         corrected_artist = row["artist"]
         related_songs = [s.strip() for s in row["top"].split(",") if s.strip()]
-        # If user typed a misspelled artist name (like "bruno marz" or "hillsng"), fix it!
         aliases = [a.strip().lower() for a in row["aliases"].split(",")] + [row["artist"].lower()]
         if cleaned.lower() in aliases or (len(cleaned.split()) <= 3 and best_score >= 0.42):
             enhanced = row["artist"]
+        else:
+            # Also fuzzy-match individual song titles in row["top"] (e.g. "emanul" -> "Emmanuel Hope Filipino Worship")
+            song_sims = cosine_similarity(
+                _search_vec.transform([cleaned.lower()]),
+                _search_vec.transform([s.lower() for s in related_songs]),
+            )[0] if related_songs else []
+            if len(song_sims) and float(np.max(song_sims)) >= 0.35:
+                best_song = related_songs[int(np.argmax(song_sims))]
+                enhanced = f"{best_song} {row['artist']}"
 
     return {
         "original": q,
@@ -595,13 +608,16 @@ async def handle_command(req: CommandRequest):
         target_app = "player"
         smart_search = enhance_music_query(prompt)
         q = smart_search["enhanced_query"]
-        payload = {"query": q, "smart_search": smart_search}
+        wants_play = bool(re.search(r"\b(play|patugtog|patugtugin)\b", p_low))
+        wants_queue = wants_play or bool(re.search(r"\b(add\s+to\s+que|queue|que|lagay)\b", p_low))
+        payload = {"query": q, "smart_search": smart_search, "autoplay": wants_play, "enqueue": wants_queue}
         fix_note = (
             f" *(auto-corrected from \"{smart_search['cleaned']}\")*"
-            if smart_search["corrected_artist"] and smart_search["cleaned"].lower() != q.lower()
+            if smart_search["cleaned"].lower() != q.lower()
             else ""
         )
-        reply = f"Searching YouTube catalog for **{q}**{fix_note}!"
+        verb = "Adding to Queue & playing" if wants_play else ("Adding to Queue" if wants_queue else "Searching YouTube catalog for")
+        reply = f"{verb} **{q}**{fix_note}!"
 
     elif intent == "player_ai_dj":
         target_app = "player"
