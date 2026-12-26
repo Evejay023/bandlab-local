@@ -81,6 +81,14 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .recent-item{border:0;background:none;text-align:left;border-radius:6px}
 .recent-item:hover,.recent-item.current{background:var(--accent-soft);color:var(--accent-text)}
 .recent-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.library-row{display:flex;align-items:center;gap:4px;padding-left:4px;border-radius:6px}
+.library-row.selected{background:var(--accent-soft)}
+.library-check{accent-color:var(--accent);width:13px;height:13px;cursor:pointer;flex:none}
+.bulk-bar{display:flex;align-items:center;gap:5px;margin-bottom:8px}
+.bulk-start-btn{flex:1;padding:6px 10px;border-radius:7px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font-size:11.5px;font-weight:750}
+.bulk-clear-btn{width:28px;height:28px;border-radius:7px;border:1px solid #353a47;background:#1c2029;color:#aeb5c5;display:grid;place-items:center}
+.queue-pill{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:10px;background:#262b38;color:var(--accent-text)}
+
 .library-track{cursor:grab}
 .library-track:active{cursor:grabbing}
 .drag-grip{opacity:.45;flex:none}
@@ -264,8 +272,11 @@ footer select{margin-left:5px;border:1px solid #343842;border-radius:5px;padding
 
 /* Import & Choose Model Modal */
 .import-modal{max-width:540px}
-.pending-track-pill{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:9px;background:#11141a;border:1px solid #2b303c;color:#e8ecf5;font-size:12.5px;font-weight:600;margin-bottom:12px}
-.pending-track-pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pending-track-list{display:flex;flex-direction:column;gap:5px;max-height:130px;overflow-y:auto;margin-bottom:12px}
+.pending-track-pill{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:#11141a;border:1px solid #2b303c;color:#e8ecf5;font-size:12px;font-weight:600}
+.pending-track-pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.pending-remove{border:0;background:none;color:#8e95a6;padding:2px;display:grid;place-items:center;border-radius:4px}
+.pending-remove:hover{color:#ff8f9e;background:#3a1d26}
 .model-cards{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:14px}
 .model-card{text-align:left;padding:11px 13px;border-radius:10px;border:1px solid #2f3441;background:#1b1f27;transition:border-color .15s,background .15s}
 .model-card:hover{border-color:#4b5266;background:#202530}

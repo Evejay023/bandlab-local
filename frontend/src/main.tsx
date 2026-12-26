@@ -76,7 +76,8 @@ function App() {
     try { return localStorage.getItem('bandlab_sidebar_open') !== '0' } catch { return true }
   })
   const [customizeOpen, setCustomizeOpen] = useState(false)
-  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null)
+  const [pendingImports, setPendingImports] = useState<PendingImport[]>([])
+  const [selectedLibraryPaths, setSelectedLibraryPaths] = useState<string[]>([])
   const [submittingImport, setSubmittingImport] = useState(false)
   const [model, setModel] = useState<Model>('studio_pro')
   const [controls, setControls] = useState(() => defaults(allNames))
@@ -108,7 +109,11 @@ function App() {
   const [duration, setDuration] = useState(0)
 
   const names = useMemo(() => controls.map(c => c.name), [controls])
-  const busy = !!job && !['done', 'error'].includes(job.status)
+  const activeQueueJobs = useMemo(
+    () => jobs.filter(j => !['done', 'error'].includes(j.status)),
+    [jobs],
+  )
+  const busy = (!!job && !['done', 'error'].includes(job.status)) || activeQueueJobs.length > 0
   const mixerOnRight = prefs.mixerLayout === 'right' || (prefs.mixerLayout === 'auto' && !sidebarOpen)
   const activeTheme = UI_THEMES[prefs.theme]
 
@@ -162,41 +167,61 @@ function App() {
   }, [])
 
   const confirmPendingImport = useCallback(async () => {
-    if (!pendingImport || busy || loading || submittingImport) return
+    if (!pendingImports.length || submittingImport) return
     setSubmittingImport(true)
-    engine.current?.pause(); setPlaying(false); setReady(false); setError('')
+    setError('')
     try {
-      let created: Job
-      if (pendingImport.kind === 'local') {
-        created = await request<Job>('/api/jobs/from-path', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ file_path: pendingImport.path, model }),
-        })
-      } else {
-        const form = new FormData()
-        form.append('file', pendingImport.file)
-        form.append('model', model)
-        created = await request<Job>('/api/jobs', { method: 'POST', body: form })
+      const createdJobs: Job[] = []
+      for (const item of pendingImports) {
+        if (item.kind === 'local') {
+          const created = await request<Job>('/api/jobs/from-path', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ file_path: item.path, model }),
+          })
+          createdJobs.push(created)
+        } else {
+          const form = new FormData()
+          form.append('file', item.file)
+          form.append('model', model)
+          const created = await request<Job>('/api/jobs', { method: 'POST', body: form })
+          createdJobs.push(created)
+        }
       }
-      setPendingImport(null)
-      setJob(created)
-      if (created.status === 'done') void loadJob(created)
+      setPendingImports([])
+      setSelectedLibraryPaths([])
+      if (createdJobs.length > 0) {
+        if (!job || job.status === 'error') {
+          engine.current?.pause(); setPlaying(false); setReady(false)
+          setJob(createdJobs[0])
+        } else if (createdJobs.length === 1) {
+          engine.current?.pause(); setPlaying(false); setReady(false)
+          setJob(createdJobs[0])
+        }
+        void refresh()
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Import failed')
     } finally {
       setSubmittingImport(false)
     }
-  }, [pendingImport, busy, loading, submittingImport, model, loadJob])
+  }, [pendingImports, submittingImport, model, job, refresh])
 
-  const cancelActiveJob = useCallback(async () => {
-    if (!job) return
+  const cancelActiveJob = useCallback(async (targetId?: string) => {
+    const id = targetId || job?.job_id
+    if (!id) return
     try {
-      await request('/api/jobs/' + encodeURIComponent(job.job_id) + '/cancel', { method: 'POST' })
+      await request('/api/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
     } catch { /* ignore if already finished */ }
-    setJob(null)
+    if (job?.job_id === id) setJob(null)
     void refresh()
   }, [job, refresh])
+
+  useEffect(() => {
+    if (!activeQueueJobs.length) return
+    const timer = window.setInterval(() => void refresh(), 2200)
+    return () => clearInterval(timer)
+  }, [activeQueueJobs.length, refresh])
 
   useEffect(() => {
     if (!job) return
@@ -355,17 +380,34 @@ function App() {
   function handleWorkspaceDrop(e: React.DragEvent<HTMLElement>) {
     e.preventDefault()
     setPageDragging(false)
-    if (busy || loading) return
     const localPath = e.dataTransfer.getData(LOCAL_DRAG_MIME)
     if (localPath) {
       const name = localPath.split(/[\\/]/).pop() || localPath
-      setPendingImport({ kind: 'local', path: localPath, name })
+      setPendingImports([{ kind: 'local', path: localPath, name }])
       return
     }
-    const file = e.dataTransfer.files?.[0]
-    if (file && /\.(mp4|mp3|wav|m4a|mov|mkv|flac|ogg|webm)$/i.test(file.name)) {
-      setPendingImport({ kind: 'file', file, name: file.name })
+    const files = Array.from(e.dataTransfer.files || []).filter(f =>
+      /\.(mp4|mp3|wav|m4a|mov|mkv|flac|ogg|webm)$/i.test(f.name)
+    )
+    if (files.length) {
+      setPendingImports(files.map(file => ({ kind: 'file', file, name: file.name })))
     }
+  }
+
+  function toggleLibrarySelect(path: string) {
+    setSelectedLibraryPaths(prev =>
+      prev.includes(path) ? prev.filter(p => p !== path) : [...prev, path]
+    )
+  }
+
+  function startBulkFromSelected() {
+    if (!selectedLibraryPaths.length) return
+    const items: PendingImport[] = selectedLibraryPaths.map(path => ({
+      kind: 'local',
+      path,
+      name: path.split(/[\\/]/).pop() || path,
+    }))
+    setPendingImports(items)
   }
 
   const completedJobs = useMemo(() => jobs.filter(j => j.status === 'done'), [jobs])
@@ -422,6 +464,17 @@ function App() {
             <RefreshCw size={13} />
           </button>
         </div>
+
+        {selectedLibraryPaths.length > 0 && (
+          <div className="bulk-bar">
+            <button className="bulk-start-btn" onClick={startBulkFromSelected}>
+              Separate Selected ({selectedLibraryPaths.length})
+            </button>
+            <button className="bulk-clear-btn" onClick={() => setSelectedLibraryPaths([])} title="Clear selection">
+              <X size={13} />
+            </button>
+          </div>
+        )}
 
         <div className="sidebar-accordions">
           {/* Recent Sessions Accordion */}
@@ -487,25 +540,37 @@ function App() {
                     {folder.exists && filtered.length === 0 && (
                       <div className="empty-recent"><span>No music files</span></div>
                     )}
-                    {filtered.map(item => (
-                      <button
-                        key={item.path}
-                        className="recent-item library-track"
-                        draggable
-                        onDragStart={e => {
-                          e.dataTransfer.setData(LOCAL_DRAG_MIME, item.path)
-                          e.dataTransfer.effectAllowed = 'copy'
-                        }}
-                        onClick={() => {
-                          if (!busy && !loading) setPendingImport({ kind: 'local', path: item.path, name: item.name })
-                        }}
-                        title={`Click or drag to choose model: ${item.name}`}
-                      >
-                        <GripVertical size={12} className="drag-grip" />
-                        <span>{item.name}</span>
-                        <b className="ext-pill">{item.ext}</b>
-                      </button>
-                    ))}
+                    {filtered.map(item => {
+                      const checked = selectedLibraryPaths.includes(item.path)
+                      return (
+                        <div className={'library-row ' + (checked ? 'selected' : '')} key={item.path}>
+                          <input
+                            type="checkbox"
+                            className="library-check"
+                            checked={checked}
+                            onChange={() => toggleLibrarySelect(item.path)}
+                            aria-label={'Select ' + item.name + ' for bulk separation'}
+                            title="Check to include in Bulk Separation"
+                          />
+                          <button
+                            className="recent-item library-track"
+                            draggable
+                            onDragStart={e => {
+                              e.dataTransfer.setData(LOCAL_DRAG_MIME, item.path)
+                              e.dataTransfer.effectAllowed = 'copy'
+                            }}
+                            onClick={() => {
+                              setPendingImports([{ kind: 'local', path: item.path, name: item.name }])
+                            }}
+                            title={`Click or drag to choose model: ${item.name}`}
+                          >
+                            <GripVertical size={12} className="drag-grip" />
+                            <span>{item.name}</span>
+                            <b className="ext-pill">{item.ext}</b>
+                          </button>
+                        </div>
+                      )
+                    })}
                   </div>
                 )}
               </div>
@@ -571,23 +636,34 @@ function App() {
 
         <div data-tour="import">
           <DropZone
-            busy={busy || loading}
-            onSelectPending={setPendingImport}
+            busy={submittingImport}
+            onSelectPending={setPendingImports}
           />
         </div>
 
-        {busy && (
-          <div className="progress-panel">
-            <div>
-              <strong>{job?.stage || job?.status}</strong>
-              <span className="progress-right">
-                <span>{Math.round(job?.progress || 0)}%</span>
-                <button className="cancel-job-btn" onClick={() => void cancelActiveJob()}>Cancel</button>
-              </span>
+        {(() => {
+          const activeBannerJob =
+            job && !['done', 'error'].includes(job.status)
+              ? job
+              : activeQueueJobs.find(j => j.status === 'separating' || j.status === 'extracting') || activeQueueJobs[0]
+          if (!activeBannerJob) return null
+          const remainingCount = Math.max(0, activeQueueJobs.length - 1)
+          return (
+            <div className="progress-panel">
+              <div>
+                <strong>
+                  {activeBannerJob.filename} — {activeBannerJob.stage || activeBannerJob.status}
+                </strong>
+                <span className="progress-right">
+                  {remainingCount > 0 && <span className="queue-pill">+{remainingCount} queued</span>}
+                  <span>{Math.round(activeBannerJob.progress || 0)}%</span>
+                  <button className="cancel-job-btn" onClick={() => void cancelActiveJob(activeBannerJob.job_id)}>Cancel</button>
+                </span>
+              </div>
+              <progress max="100" value={activeBannerJob.progress || 0} />
             </div>
-            <progress max="100" value={job?.progress || 0} />
-          </div>
-        )}
+          )
+        })()}
         {loading && <div className="notice">Loading stem audio…</div>}
 
         <div className={'studio-body ' + (mixerOnRight ? 'mixer-right' : 'mixer-bottom')}>
@@ -663,13 +739,14 @@ function App() {
         />
       )}
 
-      {pendingImport && (
+      {pendingImports.length > 0 && (
         <ImportModelModal
-          pending={pendingImport}
+          pending={pendingImports}
           model={model}
           onSelectModel={setModel}
+          onRemoveItem={idx => setPendingImports(prev => prev.filter((_, i) => i !== idx))}
           onConfirm={() => void confirmPendingImport()}
-          onCancel={() => setPendingImport(null)}
+          onCancel={() => setPendingImports([])}
           submitting={submittingImport}
         />
       )}
