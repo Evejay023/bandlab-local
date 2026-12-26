@@ -259,6 +259,29 @@ footer select{margin-left:5px;border:1px solid #343842;border-radius:5px;padding
 .model-card p{font-size:11.5px;color:#9da3b2;line-height:1.4;margin:0 0 4px}
 .model-card small{font-size:10.5px;color:#7d8496}
 .modal-footer{display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid #272b35}
+.tour-wrap-flex{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+
+/* Help Guide Modal & Interactive Explore Tour */
+.help-modal{max-width:640px}
+.guide-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-bottom:12px}
+.guide-card{display:flex;gap:10px;padding:10px 11px;border-radius:10px;border:1px solid #2b303c;background:#13161d}
+.guide-icon{width:30px;height:30px;border-radius:8px;background:var(--accent-soft);color:var(--accent-text);border:1px solid var(--accent-border);display:grid;place-items:center;flex:none}
+.guide-card strong{display:block;font-size:12.5px;color:#edf0f7;margin-bottom:3px}
+.guide-card p{font-size:11.5px;color:#99a0b0;line-height:1.4}
+.shortcuts-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:8px 11px;border-radius:8px;background:#11141a;border:1px solid #272c38;font-size:11.5px;color:#b2b8c7;margin-bottom:12px}
+.shortcuts-bar kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid #3c4252;background:#20242e;color:#eef1f8;font:10.5px Consolas,monospace;margin-right:3px}
+
+.tour-layer{position:fixed;inset:0;z-index:80;pointer-events:auto}
+.tour-dim{position:fixed;inset:0;background:#05060aa8}
+.tour-spotlight{position:fixed;border-radius:12px;border:2px solid var(--accent);box-shadow:0 0 0 9999px #05060ab0,0 0 28px color-mix(in srgb,var(--accent) 45%,transparent);pointer-events:none;transition:all .22s ease;z-index:81}
+.tour-card{position:fixed;z-index:82;background:#171a22;border:1px solid var(--accent-border);border-radius:13px;padding:15px;box-shadow:0 20px 55px #000000b0}
+.tour-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.tour-step-pill{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:12px;background:var(--accent-soft);color:var(--accent-text)}
+.tour-card h3{margin:0 0 6px;font-size:14.5px;color:#f1f3f9}
+.tour-card p{margin:0 0 8px;font-size:12px;color:#aeb5c5;line-height:1.45}
+.tour-tip{font-size:11px;color:var(--accent-text);background:color-mix(in srgb,var(--accent-soft) 70%,#12141a);border:1px solid var(--accent-border);border-radius:7px;padding:6px 8px;margin-bottom:12px}
+.tour-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tour-nav-btns{display:flex;gap:6px}
 
 /* Customize Modal */
 .modal-backdrop{position:fixed;inset:0;background:#07080cc4;backdrop-filter:blur(4px);display:grid;place-items:center;z-index:50;padding:16px}

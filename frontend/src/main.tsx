@@ -40,6 +40,7 @@ import { StemMixer, allNames, type Preset } from './components/StemMixer'
 import { TransportBar } from './components/TransportBar'
 import { CustomizePanel } from './components/CustomizePanel'
 import { ImportModelModal, type PendingImport } from './components/ImportModelModal'
+import { GuidedTourOverlay, HelpGuideModal, TOUR_STEPS } from './components/HelpGuideModal'
 import './style.css'
 
 const defaults = (names: StemName[]): StemControl[] => names.map(name => ({ name, muted: false, solo: false, volume: 1 }))
@@ -101,6 +102,7 @@ function App() {
   const [rate, setRate] = useState(1)
   const [exporting, setExporting] = useState(false)
   const [help, setHelp] = useState(false)
+  const [tourStep, setTourStep] = useState<number | null>(null)
   const [format, setFormat] = useState<'mp3' | 'wav'>('mp3')
   const [peaks, setPeaks] = useState(new Map<StemName, Float32Array>())
   const [duration, setDuration] = useState(0)
@@ -382,7 +384,7 @@ function App() {
       className={'app-shell ' + (sidebarOpen ? 'sidebar-open ' : 'sidebar-collapsed ') + (prefs.density === 'compact' ? 'density-compact' : '')}
       style={themeStyle}
     >
-      <aside className={'sidebar ' + (sidebarOpen ? '' : 'hidden-bar')}>
+      <aside className={'sidebar ' + (sidebarOpen ? '' : 'hidden-bar')} data-tour="sidebar">
         <div className="brand">
           <div className="brand-mark"><AudioLines size={22} /></div>
           <div className="brand-copy">
@@ -545,7 +547,7 @@ function App() {
               <h1>Practice studio</h1>
             </div>
           </div>
-          <div className="header-actions">
+          <div className="header-actions" data-tour="header-actions">
             {!sidebarOpen && (
               <a className="help-button" href="http://localhost:5174">
                 <Sliders size={15} /> Workshop <ArrowUpRight size={13} />
@@ -554,19 +556,12 @@ function App() {
             <button className="help-button" onClick={() => setCustomizeOpen(true)}>
               <Palette size={15} /> Customize UI
             </button>
-            <button className="help-button" onClick={() => setHelp(!help)} aria-expanded={help}>
-              <CircleHelp size={15} /> Shortcuts
+            <button className="help-button" onClick={() => setHelp(true)} aria-expanded={help}>
+              <CircleHelp size={15} /> Help
             </button>
           </div>
         </header>
 
-        {help && (
-          <div className="notice">
-            <Headphones size={16} />
-            Space plays/pauses · L toggles loop · Ctrl+B hides/shows sidebar (moves Mixer to right side!) · Drag any song from Desktop Music or Downloads straight into the studio.
-            <button aria-label="Close shortcuts" onClick={() => setHelp(false)}><X size={15} /></button>
-          </div>
-        )}
         {error && (
           <div role="alert" className="notice error">
             {error}
@@ -574,10 +569,12 @@ function App() {
           </div>
         )}
 
-        <DropZone
-          busy={busy || loading}
-          onSelectPending={setPendingImport}
-        />
+        <div data-tour="import">
+          <DropZone
+            busy={busy || loading}
+            onSelectPending={setPendingImport}
+          />
+        </div>
 
         {busy && (
           <div className="progress-panel">
@@ -595,35 +592,39 @@ function App() {
 
         <div className={'studio-body ' + (mixerOnRight ? 'mixer-right' : 'mixer-bottom')}>
           <div className="studio-primary">
-            <WaveformTimeline
-              names={names}
-              peaks={peaks}
-              duration={duration}
-              position={position}
-              start={region[0]}
-              end={region[1]}
-              looping={looping}
-              preview={!ready}
-              onSeek={seek}
-              onRegion={changeRegion}
-            />
-            <TransportBar
-              ready={ready}
-              playing={playing}
-              looping={looping}
-              rate={rate}
-              position={position}
-              duration={duration}
-              exporting={exporting}
-              onPlay={() => void togglePlay()}
-              onLoop={toggleLoop}
-              onSeek={seek}
-              onRate={n => { setRate(n); void engine.current?.setRate(n) }}
-              onExport={() => void exportMix()}
-            />
+            <div className="tour-wrap-flex" data-tour="waveform">
+              <WaveformTimeline
+                names={names}
+                peaks={peaks}
+                duration={duration}
+                position={position}
+                start={region[0]}
+                end={region[1]}
+                looping={looping}
+                preview={!ready}
+                onSeek={seek}
+                onRegion={changeRegion}
+              />
+            </div>
+            <div data-tour="transport">
+              <TransportBar
+                ready={ready}
+                playing={playing}
+                looping={looping}
+                rate={rate}
+                position={position}
+                duration={duration}
+                exporting={exporting}
+                onPlay={() => void togglePlay()}
+                onLoop={toggleLoop}
+                onSeek={seek}
+                onRate={n => { setRate(n); void engine.current?.setRate(n) }}
+                onExport={() => void exportMix()}
+              />
+            </div>
           </div>
 
-          <div className="studio-mixer-dock">
+          <div className="studio-mixer-dock" data-tour="mixer">
             <StemMixer controls={controls} onChange={mix} preset={preset} onPreset={applyPreset} />
           </div>
         </div>
@@ -639,6 +640,28 @@ function App() {
           </label>
         </footer>
       </main>
+
+      {help && (
+        <HelpGuideModal
+          onClose={() => setHelp(false)}
+          onExplore={() => {
+            setHelp(false)
+            if (TOUR_STEPS[0]?.ensureSidebar) setSidebarOpen(true)
+            setTourStep(0)
+          }}
+        />
+      )}
+
+      {tourStep !== null && (
+        <GuidedTourOverlay
+          stepIndex={tourStep}
+          onStepChange={next => {
+            if (TOUR_STEPS[next]?.ensureSidebar) setSidebarOpen(true)
+            setTourStep(next)
+          }}
+          onFinish={() => setTourStep(null)}
+        />
+      )}
 
       {pendingImport && (
         <ImportModelModal
