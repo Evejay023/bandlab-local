@@ -126,9 +126,11 @@ export function StemMixer({
       if (!heldSetRef.current.has(idx)) {
         heldSetRef.current.add(idx)
         syncHeld()
-        const stemName = controlsRef.current[idx]?.name
-        if (stemName) {
-          cardRefs.current[stemName]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        // Focus the topmost (lowest index) held stem so multi-hold always anchors to the highest one
+        const topIdx = Math.min(...heldSetRef.current)
+        const topStem = controlsRef.current[topIdx]?.name
+        if (topStem) {
+          cardRefs.current[topStem]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
         }
       }
     }
@@ -252,6 +254,39 @@ export function StemMixer({
           )
         })}
       </div>
+
+      {heldIndices.length > 0 && (
+        <div className="adjust-hud" role="status" aria-live="polite">
+          <div className="adjust-hud-head">
+            <span className="adjust-dot" />
+            <strong>
+              {heldIndices.length === 1
+                ? `${stemInfo[controls[heldIndices[0]].name].label} is adjusting`
+                : `Adjusting ${heldIndices.length} stems`}
+            </strong>
+            <small>Scroll wheel · M / S</small>
+          </div>
+          <div className="adjust-hud-list">
+            {[...heldIndices]
+              .sort((a, b) => a - b)
+              .map(idx => {
+                const c = controls[idx]
+                if (!c) return null
+                const info = stemInfo[c.name]
+                const keyLabel = STEM_SHORTCUT_KEYS[idx]
+                const pct = Math.round(c.volume * 100)
+                return (
+                  <div className="adjust-hud-row" key={c.name} style={{ '--stem': info.color } as React.CSSProperties}>
+                    <kbd className="stem-key active">{keyLabel}</kbd>
+                    <span className="adjust-hud-name">{info.label}</span>
+                    <div className="adjust-hud-bar"><i style={{ width: Math.min(100, c.volume * 50) + '%' }} /></div>
+                    <b className="adjust-hud-pct">{c.muted ? 'MUTE' : `${pct}%`}</b>
+                  </div>
+                )
+              })}
+          </div>
+        </div>
+      )}
 
       {presetsOpen && (
         <div className="modal-backdrop" onClick={() => setPresetsOpen(false)}>
