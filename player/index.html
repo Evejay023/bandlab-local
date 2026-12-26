@@ -257,6 +257,50 @@
     .cand-title { font-size: 11.5px; font-weight: 650; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .cand-meta { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+    .now-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .status-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 650;
+      border: 1px solid #2b303d; background: #181c25; color: var(--muted);
+      transition: .15s;
+    }
+    .status-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+    .status-pill.playing { border-color: #215e49; background: #143329; color: var(--ok); }
+    .status-pill.playing .dot { animation: pulseDot 1.3s ease-in-out infinite; }
+    .status-pill.paused { border-color: #5c4a21; background: #2d2514; color: #f6c453; }
+    .status-pill.loading, .status-pill.downloading { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+    .status-pill.loading .dot, .status-pill.downloading .dot { animation: pulseDot 0.9s ease-in-out infinite; }
+    .status-pill.done { border-color: #215e49; background: #143329; color: var(--ok); }
+    .status-pill.error { border-color: #6b2934; background: #33161b; color: var(--err); }
+    @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.75); } }
+
+    .toast-stack {
+      position: fixed; right: 16px; bottom: 16px; z-index: 9999;
+      display: flex; flex-direction: column; gap: 8px; width: min(350px, calc(100vw - 32px));
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      background: rgba(20, 23, 31, 0.96); backdrop-filter: blur(10px);
+      border: 1px solid #303645; border-left: 3px solid var(--accent);
+      border-radius: 10px; padding: 10px 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, .55);
+      display: flex; flex-direction: column; gap: 4px;
+      animation: toastIn .18s ease-out;
+    }
+    .toast.ok { border-left-color: var(--ok); }
+    .toast.warn { border-left-color: #f6c453; }
+    .toast.err { border-left-color: var(--err); }
+    .toast-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .toast-title { font-size: 12px; font-weight: 700; color: var(--text); }
+    .toast-close { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+    .toast-close:hover { color: var(--text); }
+    .toast-detail { font-size: 11px; color: var(--muted); line-height: 1.35; }
+    .toast-bar { height: 4px; border-radius: 99px; background: #262b38; overflow: hidden; margin-top: 4px; }
+    .toast-bar > span { display: block; height: 100%; width: 0%; background: var(--accent); transition: width .25s ease; }
+    .toast.ok .toast-bar > span { background: var(--ok); }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
     @media (max-width: 1040px) {
       body { overflow: auto; }
       .workspace, .player-stage { grid-template-columns: 1fr; overflow: visible; }
@@ -344,8 +388,16 @@
     <div class="player-stage">
       <div class="center-col">
         <section class="card video-card">
-          <div class="kicker">04 / OFFICIAL YOUTUBE AUTO-PLAYER</div>
-          <h2>Now Playing</h2>
+          <div class="now-head">
+            <div>
+              <div class="kicker">04 / OFFICIAL YOUTUBE AUTO-PLAYER</div>
+              <h2 style="margin:0">Now Playing</h2>
+            </div>
+            <div class="status-pills">
+              <span id="playerStatusPill" class="status-pill"><span class="dot"></span>Ready</span>
+              <span id="dlStatusPill" class="status-pill" style="display:none"><span class="dot"></span></span>
+            </div>
+          </div>
           <div class="yt-wrap"><div id="ytPlayer"></div></div>
           <div class="now-meta">
             <strong id="nowTitle">Ready — drop a setlist screenshot or pick a chart song!</strong>
@@ -474,7 +526,8 @@
     </div>
   </div>
 
-  <script src="https://www.youtube.com/iframe_api"></script>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
   <script>
     const $ = id => document.getElementById(id);
     let queue = [];
@@ -485,26 +538,133 @@
     let djSuggestions = [];
     let ytPlayer = null;
     let ytReady = false;
+    let ytCreating = false;
     let pendingVideoId = null;
 
-    window.onYouTubeIframeAPIReady = function () {
+    function setPlayerPill(state, label) {
+      const pill = $('playerStatusPill');
+      if (!pill) return;
+      pill.className = 'status-pill' + (state ? ' ' + state : '');
+      pill.innerHTML = `<span class="dot"></span>${label}`;
+    }
+
+    function setDlPill(state, label) {
+      const pill = $('dlStatusPill');
+      if (!pill) return;
+      if (!label) { pill.style.display = 'none'; return; }
+      pill.style.display = 'inline-flex';
+      pill.className = 'status-pill' + (state ? ' ' + state : '');
+      pill.innerHTML = `<span class="dot"></span>${label}`;
+    }
+
+    function showToast(title, detail = '', type = 'info', opts = {}) {
+      const stack = $('toastStack');
+      if (!stack) return null;
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.innerHTML = `
+        <div class="toast-top">
+          <span class="toast-title"></span>
+          <button class="toast-close" title="Dismiss">×</button>
+        </div>
+        <div class="toast-detail" style="${detail ? '' : 'display:none'}"></div>
+        ${opts.progress ? '<div class="toast-bar"><span></span></div>' : ''}
+      `;
+      el.querySelector('.toast-title').textContent = title;
+      if (detail) el.querySelector('.toast-detail').textContent = detail;
+      let timer = null;
+      const dismiss = () => {
+        if (timer) clearTimeout(timer);
+        el.remove();
+      };
+      el.querySelector('.toast-close').addEventListener('click', dismiss);
+      stack.appendChild(el);
+      while (stack.children.length > 4) stack.firstElementChild.remove();
+      if (!opts.sticky) timer = setTimeout(dismiss, opts.duration || 4000);
+      return {
+        update(newTitle, newDetail, newType, pct) {
+          if (newType) el.className = `toast ${newType}`;
+          if (newTitle !== undefined) el.querySelector('.toast-title').textContent = newTitle;
+          if (newDetail !== undefined) {
+            const d = el.querySelector('.toast-detail');
+            d.textContent = newDetail;
+            d.style.display = newDetail ? '' : 'none';
+          }
+          if (pct !== undefined) {
+            const bar = el.querySelector('.toast-bar > span');
+            if (bar) bar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+          }
+        },
+        closeIn(ms = 4500) {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(dismiss, ms);
+        },
+        dismiss,
+      };
+    }
+
+    function initYtPlayer() {
+      if (ytPlayer || ytCreating) return;
+      if (!(window.YT && window.YT.Player)) return;
+      ytCreating = true;
+      setPlayerPill('loading', 'Loading Player…');
       ytPlayer = new YT.Player('ytPlayer', {
         width: '100%',
         height: '100%',
-        playerVars: { autoplay: 1, rel: 0, modestbranding: 1 },
+        playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1 },
         events: {
           onReady: () => {
             ytReady = true;
-            if (pendingVideoId) {
-              ytPlayer.loadVideoById(pendingVideoId);
+            ytCreating = false;
+            const targetId = pendingVideoId || (currentIndex >= 0 && queue[currentIndex]?.video_id);
+            if (targetId) {
               pendingVideoId = null;
+              ytPlayer.loadVideoById(targetId);
+              setPlayerPill('loading', 'Buffering…');
+            } else {
+              setPlayerPill('', 'Ready');
             }
           },
-          onStateChange: e => { if (e.data === 0) void playNext(); },
-          onError: () => { setTimeout(() => void playNext(), 900); },
+          onStateChange: e => {
+            if (e.data === 1) {
+              setPlayerPill('playing', 'Playing');
+              $('toggleBtn').textContent = '⏸ Pause';
+            } else if (e.data === 2) {
+              setPlayerPill('paused', 'Paused');
+              $('toggleBtn').textContent = '▶ Play';
+            } else if (e.data === 3) {
+              setPlayerPill('loading', 'Buffering…');
+            } else if (e.data === 5) {
+              setPlayerPill('paused', 'Cued · Click Play');
+              $('toggleBtn').textContent = '▶ Play';
+            } else if (e.data === 0) {
+              setPlayerPill('', 'Track Ended');
+              void playNext();
+            }
+          },
+          onError: () => {
+            setPlayerPill('error', 'Skipped Error');
+            showToast('Video unavailable', 'Skipping to next track in queue…', 'warn', { duration: 3000 });
+            setTimeout(() => void playNext(), 900);
+          },
         },
       });
-    };
+    }
+
+    window.onYouTubeIframeAPIReady = initYtPlayer;
+    (function loadYtScript() {
+      if (window.YT && window.YT.Player) { initYtPlayer(); return; }
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      tag.async = true;
+      document.head.appendChild(tag);
+      let tries = 0;
+      const pollYt = setInterval(() => {
+        tries += 1;
+        if (ytReady || ytPlayer || tries > 30) { clearInterval(pollYt); return; }
+        if (window.YT && window.YT.Player) { initYtPlayer(); clearInterval(pollYt); }
+      }, 300);
+    })();
 
     function fmtDur(sec) {
       if (!sec) return '';
@@ -545,8 +705,14 @@
       $('nowTitle').textContent = track.title;
       $('nowChannel').textContent = `${track.channel || 'YouTube'}${track.duration ? ' · ' + fmtDur(track.duration) : ''} · Track ${index + 1} of ${queue.length}`;
       renderQueue();
-      if (ytReady && ytPlayer) ytPlayer.loadVideoById(track.video_id);
-      else pendingVideoId = track.video_id;
+      setPlayerPill('loading', 'Loading Track…');
+      showToast('▶ Playing Track ' + (index + 1), track.title, 'info', { duration: 2800 });
+      if (ytReady && ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
+        ytPlayer.loadVideoById(track.video_id);
+      } else {
+        pendingVideoId = track.video_id;
+        initYtPlayer();
+      }
     }
 
     async function playNext() {
@@ -919,10 +1085,29 @@
     $('nextBtn').addEventListener('click', () => void playNext());
     $('prevBtn').addEventListener('click', playPrev);
     $('toggleBtn').addEventListener('click', () => {
-      if (!ytReady || !ytPlayer) return;
-      const st = ytPlayer.getPlayerState();
-      if (st === 1) ytPlayer.pauseVideo();
-      else ytPlayer.playVideo();
+      if (!queue.length) {
+        showToast('Queue is empty', 'Add songs or load a saved setlist first.', 'warn');
+        return;
+      }
+      if (!ytReady || !ytPlayer) {
+        if (currentIndex < 0) currentIndex = 0;
+        pendingVideoId = queue[currentIndex].video_id;
+        initYtPlayer();
+        setPlayerPill('loading', 'Initializing Player…');
+        showToast('⏳ Loading YouTube Player', 'Starting playback as soon as YouTube is ready…', 'info', { duration: 3000 });
+        return;
+      }
+      const st = typeof ytPlayer.getPlayerState === 'function' ? ytPlayer.getPlayerState() : -1;
+      if (st === 1) {
+        ytPlayer.pauseVideo();
+        showToast('⏸ Paused', queue[currentIndex]?.title || '', 'warn', { duration: 2000 });
+      } else if (st === -1 || st === 5) {
+        const idx = currentIndex >= 0 ? currentIndex : 0;
+        ytPlayer.loadVideoById(queue[idx].video_id);
+        setPlayerPill('loading', 'Buffering…');
+      } else {
+        ytPlayer.playVideo();
+      }
     });
     $('shuffleBtn').addEventListener('click', () => {
       shuffle = !shuffle;
@@ -936,15 +1121,99 @@
       queue = [];
       currentIndex = -1;
       if (ytReady && ytPlayer) ytPlayer.stopVideo();
+      setPlayerPill('', 'Ready');
+      $('toggleBtn').textContent = '⏯ Play / Pause';
       $('nowTitle').textContent = 'Queue cleared.';
       $('nowChannel').textContent = 'Paste song names, drop an image, or use AI DJ!';
       renderQueue();
     });
 
+    let activeDlJobs = new Set();
+    let activeDlToast = null;
+    let activeDlPoller = null;
+
+    function startDownloadPolling() {
+      if (activeDlPoller) return;
+      activeDlPoller = setInterval(async () => {
+        if (!activeDlJobs.size) {
+          clearInterval(activeDlPoller);
+          activeDlPoller = null;
+          return;
+        }
+        try {
+          const res = await fetch('http://localhost:5175/api/jobs');
+          if (!res.ok) return;
+          const allJobs = await res.json();
+          const tracked = allJobs.filter(j => activeDlJobs.has(j.job_id));
+          if (!tracked.length) return;
+
+          const total = tracked.length;
+          const done = tracked.filter(j => j.status === 'done').length;
+          const errored = tracked.filter(j => j.status === 'error').length;
+          const finished = done + errored;
+          const avgPct = Math.round(tracked.reduce((s, j) => s + (j.status === 'done' ? 100 : (j.progress || 0)), 0) / total);
+          const current = tracked.find(j => j.status === 'downloading' || j.status === 'converting') || tracked[0];
+
+          if (finished < total) {
+            const label = `Downloading ${done}/${total} (${avgPct}%)`;
+            setDlPill('downloading', label);
+            if (activeDlToast) {
+              activeDlToast.update(
+                `⬇ ${label}`,
+                current?.title ? `${current.stage || 'Downloading'}: ${current.title}` : 'Saving 320 kbps MP3 to Desktop\\Music…',
+                'info',
+                avgPct
+              );
+            }
+          } else {
+            clearInterval(activeDlPoller);
+            activeDlPoller = null;
+            activeDlJobs.clear();
+            if (errored === 0) {
+              setDlPill('done', `✓ Downloaded ${done}/${total}`);
+              if (activeDlToast) {
+                activeDlToast.update(
+                  `✅ Downloaded ${done}/${total} track(s)!`,
+                  'Saved to Desktop\\Music — ready to split in Practice Studio (:5173)!',
+                  'ok',
+                  100
+                );
+                activeDlToast.closeIn(5500);
+                activeDlToast = null;
+              }
+            } else {
+              const firstErr = tracked.find(j => j.status === 'error')?.error || 'Download failed';
+              setDlPill('error', `⚠ ${done} ok · ${errored} failed`);
+              if (activeDlToast) {
+                activeDlToast.update(
+                  `⚠ Downloads finished (${done} ok, ${errored} failed)`,
+                  firstErr.slice(0, 120),
+                  done > 0 ? 'warn' : 'err',
+                  100
+                );
+                activeDlToast.closeIn(7000);
+                activeDlToast = null;
+              }
+            }
+            setTimeout(() => { if (!activeDlJobs.size) setDlPill('', ''); }, 8000);
+          }
+        } catch { /* ignore transient poll error */ }
+      }, 1200);
+    }
+
     async function sendToDownloader(tracks, triggerBtn) {
       const urls = tracks.map(t => t.url || (t.video_id ? `https://www.youtube.com/watch?v=${t.video_id}` : '')).filter(Boolean);
       if (!urls.length) return;
       if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = '…'; }
+      setDlPill('downloading', `Queueing ${urls.length}…`);
+      if (!activeDlToast) {
+        activeDlToast = showToast(
+          `⬇ Sending ${urls.length} track(s) to Downloader…`,
+          'Connecting to Media Downloader (:5175) -> Desktop\\Music',
+          'info',
+          { sticky: true, progress: true }
+        );
+      }
       try {
         const res = await fetch('http://localhost:5175/api/download/batch', {
           method: 'POST',
@@ -959,6 +1228,9 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Downloader rejected request');
+        if (Array.isArray(data)) {
+          data.forEach(j => { if (j.job_id) activeDlJobs.add(j.job_id); });
+        }
         if (triggerBtn) {
           triggerBtn.classList.add('sent');
           triggerBtn.textContent = urls.length > 1 ? `✓ Sent (${urls.length})` : '✓';
@@ -970,10 +1242,32 @@
             }, 3500);
           }
         }
-        setMsg(`⬇ Sent ${urls.length} track(s) to Media Downloader (:5175) -> Desktop\\Music! Open Practice Studio once done.`);
+        setDlPill('downloading', `Downloading 0/${activeDlJobs.size || urls.length}…`);
+        if (activeDlToast) {
+          activeDlToast.update(
+            `⬇ Downloading ${activeDlJobs.size || urls.length} track(s)…`,
+            'Saving 320 kbps MP3 to Desktop\\Music (live progress)…',
+            'info',
+            8
+          );
+        }
+        setMsg(`⬇ Sent ${urls.length} track(s) to Media Downloader (:5175) -> Desktop\\Music!`);
+        startDownloadPolling();
       } catch (e) {
         if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = urls.length > 1 ? '⬇ Download All' : '⬇'; }
+        setDlPill('error', 'Downloader Offline');
+        if (activeDlToast) {
+          activeDlToast.update(
+            '❌ Media Downloader (:5175) Offline',
+            'Please run start_downloader.bat or start.bat first!',
+            'err',
+            0
+          );
+          activeDlToast.closeIn(6000);
+          activeDlToast = null;
+        }
         setMsg('Could not reach Media Downloader (:5175). Make sure start_downloader.bat or start.bat is running!', true);
+        setTimeout(() => { if (!activeDlJobs.size) setDlPill('', ''); }, 6000);
       }
     }
 
