@@ -226,7 +226,7 @@ def _ask_gemma_blueprint(prompt: str) -> dict[str, Any] | None:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=14) as resp:
+        with urllib.request.urlopen(req, timeout=25) as resp:
             txt = (json.loads(resp.read().decode("utf-8")).get("message", {}).get("content") or "").strip()
             m = re.search(r"\{[\s\S]*\}", txt)
             if m:
@@ -297,7 +297,36 @@ def compose_workshop_project(prompt: str) -> tuple[dict[str, Any], str]:
         }
         return project, f"Composed **{style_name}** at **{bpm} BPM** (Twangy Old Western Guitar + Dusty Nylon Acoustic + Upright Bass + Desert Rim Kit)!"
 
-    # 3. TRAP / EDM / PHONK / DRILL / CLUB
+    # 3. MELODIC EDM / ALAN WALKER (FADED) / FUTURE BASS / ELECTRONIC
+    if any(k in p for k in ("alan walker", "faded", "marshmello", "avicii", "chainsmokers", "future bass", "melodic edm", "electro", "electronic", "ncs")):
+        key, bpm = _extract_key_and_bpm(prompt, "D#", 90)
+        semi = NOTE_TO_SEMI[key]
+        # Iconic vi - IV - I - V melodic electro progression (D#m - B - F# - C#)
+        chords = [(0, "min"), (8, "maj"), (3, "maj"), (10, "maj")]
+        drums = {
+            "kick":         [1,0,0,0, 0,0,0,0, 1,0,1,0, 0,0,0,0],
+            "snare":        [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+            "clap":         [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
+            "hihat-closed": [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,1],
+            "crash":        [1,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
+        }
+        style_name = f"AI Melodic Electro — Faded Vibe ({key} Minor)"
+        project = {
+            "name": style_name,
+            "bpm": bpm,
+            "bars": 2,
+            "tracks": [
+                _make_track("Electro House Kit", "drum_tr808", "#38bdf8", 0.92, 0, drum_pattern=drums, fx_patch={"reverb": 0.28}),
+                _make_track("Faded Piano Motif", "acoustic_grand_piano", "#78adf5", 0.9, -0.1, notes=_gen_progression_notes(semi, chords, 4, "arp"), fx_patch={"reverb": 0.58, "delay": 0.34}),
+                _make_track("Walker Supersaw Lead", "lead_2_sawtooth", "#d946ef", 0.78, 0.15, notes=_gen_progression_notes(semi, chords, 4, "worship"), fx_patch={"reverb": 0.62, "chorus": 0.4, "delay": 0.25}),
+                _make_track("Atmospheric Pad", "pad_2_warm", "#818cf8", 0.66, 0, notes=_gen_progression_notes(semi, chords, 4, "pad"), fx_patch={"reverb": 0.72}),
+                _make_track("Deep Electro Sub", "synth_bass_2", "#6ee7b7", 0.94, 0, notes=_gen_bass_notes(semi, chords, "straight"), fx_patch={"distortion": 0.15}),
+            ],
+            "masterFx": DEFAULT_MASTER_FX,
+        }
+        return project, f"Composed **{style_name}** at **{bpm} BPM** (D#m–B–F#–C# Faded Piano Motif + Supersaw Lead + Atmospheric Pad + Electro Kit + Sub Bass)!"
+
+    # 4. TRAP / EDM / PHONK / DRILL / CLUB
     if any(k in p for k in ("trap", "edm", "phonk", "drill", "club", "techno", "house", "synthwave", "cyberpunk")):
         key, bpm = _extract_key_and_bpm(prompt, "F#", 140)
         semi = NOTE_TO_SEMI[key]
