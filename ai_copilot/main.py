@@ -142,12 +142,15 @@ def enhance_music_query(raw_query: str) -> dict[str, Any]:
         q,
         flags=re.IGNORECASE,
     ).strip()
-    cleaned = re.sub(
-        r"\s*(?:(?:and|at|tapos|then)?\s*(?:add\s+to\s+que(?:ue)?|lagay\s+sa\s+que(?:ue)?|que(?:ue)?\s*it|play\s*it|i\s*play|patugtugin|songs?|music|tracks?|please|pls|po|agad|now))+\s*$",
-        "",
-        cleaned,
-        flags=re.IGNORECASE,
-    ).strip() or cleaned
+    trail_re = re.compile(
+        r"\s+(?:and|at|tapos|then)?\s*(?:add\s+(?:it\s+)?to\s+(?:the\s+)?que(?:ue)?|lagay\s+sa\s+que(?:ue)?|i\s*add\s+sa\s+que(?:ue)?|que(?:ue)?\s*it|play\s*it|i\s*play|patugtugin|songs?|music|tracks?|please|pls|po|agad|now)\s*$",
+        re.IGNORECASE,
+    )
+    for _ in range(4):
+        nxt = trail_re.sub("", cleaned).strip()
+        if not nxt or nxt == cleaned:
+            break
+        cleaned = nxt
 
     q_vec = _search_vec.transform([cleaned.lower()])
     sims = cosine_similarity(q_vec, _kb_matrix)[0]
