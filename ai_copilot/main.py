@@ -298,7 +298,7 @@ def _ask_ollama_sync(prompt: str, history: list[dict[str, str]], current_app: st
         "model": OLLAMA_MODEL,
         "messages": messages,
         "stream": False,
-        "options": {"temperature": 0.7, "num_predict": 320},
+        "options": {"num_ctx": 4096, "temperature": 0.7, "num_predict": 320},
     }).encode("utf-8")
 
     req = urllib.request.Request(
