@@ -148,6 +148,63 @@
     .err-msg { margin-top: 7px; font-size: 11.5px; color: var(--err); }
     .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 22px 10px; border: 1px dashed #2b303e; border-radius: 9px; }
 
+    /* Page-wide Drag Overlay + Large OCR Verification Modal */
+    .page-drop-overlay {
+      position: fixed; inset: 0; z-index: 90; background: #090b10d9; backdrop-filter: blur(6px);
+      display: none; place-items: center; pointer-events: none;
+    }
+    .page-drop-overlay.show { display: grid; }
+    .page-drop-box {
+      padding: 36px 48px; border-radius: 18px; border: 2px dashed var(--accent);
+      background: var(--accent-soft); color: var(--accent-text); text-align: center;
+      box-shadow: 0 24px 64px #000000aa;
+    }
+    .page-drop-box strong { display: block; font-size: 20px; margin-bottom: 6px; }
+    .page-drop-box span { font-size: 13px; color: #c7cde0; }
+
+    .ocr-modal-backdrop {
+      position: fixed; inset: 0; z-index: 95; background: #07080cd9; backdrop-filter: blur(6px);
+      display: none; place-items: center; padding: 20px;
+    }
+    .ocr-modal-backdrop.show { display: grid; }
+    .ocr-modal {
+      width: 100%; max-width: 820px; max-height: 88vh; display: flex; flex-direction: column;
+      background: #171a22; border: 1px solid #353b4b; border-radius: 16px; padding: 20px;
+      box-shadow: 0 28px 70px #000000b8; overflow: hidden;
+    }
+    .ocr-modal-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid #282d39; margin-bottom: 14px; }
+    .ocr-modal-head strong { display: block; font-size: 16px; color: #f0f2f8; }
+    .ocr-modal-head small { color: var(--muted); font-size: 12px; }
+    .ocr-modal-body { display: grid; grid-template-columns: minmax(220px, .9fr) minmax(0, 1.1fr); gap: 16px; flex: 1; min-height: 0; overflow: hidden; }
+    .ocr-preview-col { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+    .ocr-preview-wrap {
+      flex: 1; min-height: 180px; border-radius: 11px; border: 1px solid #2b303e; background: #0d0f15;
+      display: grid; place-items: center; overflow: hidden; padding: 8px;
+    }
+    .ocr-preview-wrap img { max-width: 100%; max-height: 320px; object-fit: contain; border-radius: 6px; }
+    .ocr-verify-col { display: flex; flex-direction: column; min-height: 0; }
+    .ocr-loading {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+      border: 1px dashed #323848; border-radius: 11px; background: #12151c; padding: 32px; color: var(--accent-text);
+    }
+    .spinner {
+      width: 34px; height: 34px; border-radius: 50%; border: 3px solid #2d3242; border-top-color: var(--accent);
+      animation: spin .75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .ocr-verify-text {
+      flex: 1; min-height: 220px; width: 100%; resize: none; padding: 12px;
+      border-radius: 10px; border: 1px solid #353b4b; background: #111319;
+      color: #f0f3fa; font: 13.5px/1.6 Inter, "Segoe UI", sans-serif; outline: none;
+    }
+    .ocr-verify-text:focus { border-color: var(--accent); }
+    .ocr-modal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 14px; border-top: 1px solid #282d39; margin-top: 14px; }
+    .ocr-modal-foot-right { display: flex; gap: 8px; }
+
+    @media (max-width: 780px) {
+      .ocr-modal-body { grid-template-columns: 1fr; overflow-y: auto; }
+    }
+
     @media (max-width: 1040px) {
       body { overflow: auto; }
       .workspace, .player-stage { grid-template-columns: 1fr; overflow: visible; }
@@ -265,6 +322,50 @@
     </div>
   </main>
 
+  <!-- Page-wide Image Drop Overlay -->
+  <div id="pageDropOverlay" class="page-drop-overlay">
+    <div class="page-drop-box">
+      <strong>📷 Drop your setlist image anywhere</strong>
+      <span>We'll scan & verify the song titles so you can Find & Auto-Play immediately</span>
+    </div>
+  </div>
+
+  <!-- Large OCR Verification Modal -->
+  <div id="ocrModalBackdrop" class="ocr-modal-backdrop">
+    <div class="ocr-modal" role="dialog" aria-label="Verify Extracted Song List">
+      <div class="ocr-modal-head">
+        <div>
+          <strong>📷 Image-to-Setlist Verification</strong>
+          <small id="ocrModalSub">Scanning text from your image…</small>
+        </div>
+        <button id="ocrCloseBtn" class="btn sm">Close</button>
+      </div>
+      <div class="ocr-modal-body">
+        <div class="ocr-preview-col">
+          <div class="kicker">UPLOADED IMAGE</div>
+          <div class="ocr-preview-wrap"><img id="ocrPreviewImg" alt="Setlist preview" /></div>
+        </div>
+        <div class="ocr-verify-col">
+          <div class="kicker">DETECTED SONGS (EDIT / VERIFY BEFORE PLAYING)</div>
+          <div id="ocrLoadingBox" class="ocr-loading">
+            <div class="spinner"></div>
+            <strong>Reading text from image…</strong>
+            <small style="color:var(--muted)">Upscaling & running local OCR</small>
+          </div>
+          <textarea id="ocrVerifyText" class="ocr-verify-text" style="display:none" placeholder="Extracted songs will appear here (one per line)…"></textarea>
+          <div id="ocrModalErr" class="err-msg" style="display:none"></div>
+        </div>
+      </div>
+      <div class="ocr-modal-foot">
+        <button id="ocrCancelBtn" class="btn">Cancel</button>
+        <div class="ocr-modal-foot-right">
+          <button id="ocrQueueBtn" class="btn" disabled>+ Add to Queue</button>
+          <button id="ocrPlayBtn" class="btn primary" disabled>▶ Find & Auto-Play</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="https://www.youtube.com/iframe_api"></script>
   <script>
     const $ = id => document.getElementById(id);
@@ -365,30 +466,80 @@
       else if (repeatAll) playAt(queue.length - 1);
     }
 
-    // --- Image OCR (Drag & Drop, File Picker, or Ctrl+V Paste!) ---
+    // --- Image OCR Verification Modal (Drag & Drop anywhere, Upload, or Ctrl+V!) ---
+    let ocrPreviewObjectUrl = '';
+    function closeOcrModal() {
+      $('ocrModalBackdrop').classList.remove('show');
+      if (ocrPreviewObjectUrl) {
+        URL.revokeObjectURL(ocrPreviewObjectUrl);
+        ocrPreviewObjectUrl = '';
+      }
+    }
+
     async function extractImageText(file) {
       if (!file || !file.type.startsWith('image/')) {
         setMsg('Please drop or paste a valid image (PNG, JPG, WebP).', true);
         return;
       }
-      setMsg('📷 Reading text from image with local OCR…');
+      if (ocrPreviewObjectUrl) URL.revokeObjectURL(ocrPreviewObjectUrl);
+      ocrPreviewObjectUrl = URL.createObjectURL(file);
+      $('ocrPreviewImg').src = ocrPreviewObjectUrl;
+      $('ocrModalSub').textContent = `Scanning "${file.name || 'pasted image'}"…`;
+      $('ocrLoadingBox').style.display = 'flex';
+      $('ocrVerifyText').style.display = 'none';
+      $('ocrVerifyText').value = '';
+      $('ocrModalErr').style.display = 'none';
+      $('ocrPlayBtn').disabled = true;
+      $('ocrQueueBtn').disabled = true;
+      $('ocrModalBackdrop').classList.add('show');
+
       const form = new FormData();
       form.append('file', file);
       try {
         const res = await fetch('/api/ocr-image', { method: 'POST', body: form });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'OCR failed');
+        if (!res.ok) throw new Error(data.detail || 'OCR failed (restart Auto-Player server if needed)');
+        $('ocrLoadingBox').style.display = 'none';
+        $('ocrVerifyText').style.display = '';
         if (!data.songs?.length) {
-          setMsg('No readable song lines found in that image.', true);
-          return;
+          $('ocrModalSub').textContent = 'No song lines detected — you can type them manually below.';
+          $('ocrVerifyText').value = '';
+        } else {
+          $('ocrModalSub').textContent = `Detected ${data.songs.length} song(s) — verify/edit below, then click Find & Auto-Play!`;
+          $('ocrVerifyText').value = data.songs.join('\n');
         }
-        const existing = $('songInput').value.trim();
-        $('songInput').value = (existing ? existing + '\n' : '') + data.songs.join('\n');
-        setMsg(`📷 Extracted ${data.songs.length} song(s) from image! Click "Find & Auto-Play" to start.`);
+        $('ocrPlayBtn').disabled = false;
+        $('ocrQueueBtn').disabled = false;
+        $('ocrVerifyText').focus();
       } catch (e) {
-        setMsg(e.message, true);
+        $('ocrLoadingBox').style.display = 'none';
+        $('ocrVerifyText').style.display = '';
+        $('ocrModalErr').textContent = e.message;
+        $('ocrModalErr').style.display = '';
+        $('ocrPlayBtn').disabled = false;
+        $('ocrQueueBtn').disabled = false;
       }
     }
+
+    $('ocrCloseBtn').addEventListener('click', closeOcrModal);
+    $('ocrCancelBtn').addEventListener('click', closeOcrModal);
+    $('ocrModalBackdrop').addEventListener('click', e => {
+      if (e.target === $('ocrModalBackdrop')) closeOcrModal();
+    });
+    $('ocrPlayBtn').addEventListener('click', () => {
+      const text = $('ocrVerifyText').value.trim();
+      if (!text) return;
+      $('songInput').value = text;
+      closeOcrModal();
+      void resolveAndQueue(true);
+    });
+    $('ocrQueueBtn').addEventListener('click', () => {
+      const text = $('ocrVerifyText').value.trim();
+      if (!text) return;
+      $('songInput').value = text;
+      closeOcrModal();
+      void resolveAndQueue(false);
+    });
 
     const ocrDrop = $('ocrDrop');
     ocrDrop.addEventListener('click', () => $('ocrFile').click());
@@ -397,18 +548,26 @@
       if (f) void extractImageText(f);
       e.target.value = '';
     });
-    ocrDrop.addEventListener('dragover', e => { e.preventDefault(); ocrDrop.classList.add('dragging'); });
-    ocrDrop.addEventListener('dragleave', () => ocrDrop.classList.remove('dragging'));
-    ocrDrop.addEventListener('drop', e => {
-      e.preventDefault();
-      ocrDrop.classList.remove('dragging');
-      const f = e.dataTransfer.files?.[0];
-      if (f) void extractImageText(f);
+
+    // Full-page drag & drop for images!
+    let dragDepth = 0;
+    window.addEventListener('dragenter', e => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        dragDepth++;
+        $('pageDropOverlay').classList.add('show');
+      }
     });
-    // Allow dropping an image anywhere on the textarea too!
-    $('songInput').addEventListener('dragover', e => e.preventDefault());
-    $('songInput').addEventListener('drop', e => {
-      const f = e.dataTransfer.files?.[0];
+    window.addEventListener('dragover', e => {
+      if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+    });
+    window.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) $('pageDropOverlay').classList.remove('show');
+    });
+    window.addEventListener('drop', e => {
+      dragDepth = 0;
+      $('pageDropOverlay').classList.remove('show');
+      const f = e.dataTransfer?.files?.[0];
       if (f && f.type.startsWith('image/')) {
         e.preventDefault();
         void extractImageText(f);

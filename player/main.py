@@ -235,14 +235,24 @@ def _search_many_sync(query: str, count: int) -> list[TrackResult]:
 
 def _extract_songs_from_image_sync(image_bytes: bytes, suffix: str) -> OcrResponse:
     global _ocr_engine
+    import io
+    from PIL import Image, ImageOps  # type: ignore
     from rapidocr_onnxruntime import RapidOCR  # type: ignore
 
     if _ocr_engine is None:
         _ocr_engine = RapidOCR()
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix or ".png") as tmp:
-        tmp.write(image_bytes)
-        tmp_path = Path(tmp.name)
+    # Upscale small/cropped screenshots & add white padding so table borders & small fonts read crisply!
+    with Image.open(io.BytesIO(image_bytes)) as im:
+        im = im.convert("RGB")
+        w, h = im.size
+        if w < 900 or h < 400:
+            scale = max(2.0, min(4.0, 1000.0 / max(w, 1)))
+            im = im.resize((int(w * scale), int(h * scale)), Image.Resampling.LANCZOS)
+        im = ImageOps.expand(im, border=24, fill="white")
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
+            im.save(tmp, format="PNG")
+            tmp_path = Path(tmp.name)
 
     try:
         result, _ = _ocr_engine(str(tmp_path))
