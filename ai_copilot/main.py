@@ -380,6 +380,11 @@ async def serve_copilot_js() -> FileResponse:
     return FileResponse(BASE_DIR / "copilot.js", media_type="application/javascript")
 
 
+@app.get("/mascot.png")
+async def serve_mascot_png() -> FileResponse:
+    return FileResponse(BASE_DIR / "mascot.png", media_type="image/png")
+
+
 @app.get("/api/ai/status")
 async def ai_status():
     report = {}

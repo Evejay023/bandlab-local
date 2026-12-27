@@ -16,18 +16,80 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    .bl-ai-fab {
-      position: fixed; right: 18px; bottom: 18px; z-index: 9500;
-      display: inline-flex; align-items: center; gap: 7px;
-      padding: 10px 15px; border-radius: 999px; border: 1px solid #6b53a6;
-      background: linear-gradient(135deg, #2b2144, #1b172b); color: #e9dfff;
-      font: 700 12.5px/1 Inter, "Segoe UI", sans-serif; cursor: pointer;
-      box-shadow: 0 10px 28px rgba(0,0,0,.55), 0 0 22px rgba(169,139,255,.28);
-      transition: transform .15s, box-shadow .15s;
+    .bl-ai-fab-wrap {
+      position: fixed; right: 18px; bottom: 14px; z-index: 9500;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+      pointer-events: none; transition: transform 1.6s cubic-bezier(.34,1.3,.64,1);
     }
-    .bl-ai-fab:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(0,0,0,.65), 0 0 28px rgba(169,139,255,.45); }
+    .bl-ai-bubble {
+      pointer-events: auto; cursor: pointer;
+      background: rgba(24, 21, 38, 0.95); backdrop-filter: blur(8px);
+      border: 1px solid #7c62bf; border-radius: 14px 14px 4px 14px;
+      padding: 6px 11px; color: #f2ebff; font: 700 11.5px/1.25 Inter, "Segoe UI", sans-serif;
+      box-shadow: 0 8px 24px rgba(0,0,0,.55), 0 0 18px rgba(169,139,255,.26);
+      max-width: 210px; white-space: nowrap;
+      transition: opacity .28s ease, transform .28s cubic-bezier(.34,1.56,.64,1);
+    }
+    .bl-ai-bubble.pop { transform: scale(1.06) translateY(-2px); }
+    .bl-ai-bubble.hide { opacity: 0; transform: translateY(6px) scale(.92); pointer-events: none; }
+    .bl-ai-fab {
+      pointer-events: auto; position: relative;
+      width: 68px; height: 78px; padding: 0; border: 0; background: transparent;
+      cursor: pointer; display: grid; place-items: center;
+      filter: drop-shadow(0 8px 16px rgba(0,0,0,.58)) drop-shadow(0 0 14px rgba(169,139,255,.32));
+      transition: transform .18s cubic-bezier(.34,1.56,.64,1), filter .18s;
+      animation: blFloat 2.8s ease-in-out infinite;
+    }
+    .bl-ai-fab img { width: 64px; height: auto; pointer-events: none; user-select: none; }
+    .bl-ai-fab:hover {
+      transform: scale(1.12) translateY(-4px);
+      filter: drop-shadow(0 12px 22px rgba(0,0,0,.68)) drop-shadow(0 0 22px rgba(169,139,255,.55));
+    }
+    .bl-ai-fab:active { transform: scale(.93, 1.07); }
+    .bl-ai-fab.act-hop { animation: blHop .65s cubic-bezier(.28,.84,.42,1) 1; }
+    .bl-ai-fab.act-wiggle { animation: blWiggle .7s ease-in-out 1; }
+    .bl-ai-fab.act-tiltL { animation: blTiltL 1.1s ease-in-out 1; }
+    .bl-ai-fab.act-tiltR { animation: blTiltR 1.1s ease-in-out 1; }
+    .bl-ai-fab.act-spin { animation: blSpin .8s cubic-bezier(.34,1.4,.64,1) 1; }
+    .bl-ai-fab.act-peek { animation: blPeek .95s ease-in-out 1; }
+    @keyframes blFloat {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      50% { transform: translateY(-7px) rotate(2deg); }
+    }
+    @keyframes blHop {
+      0% { transform: translateY(0) scale(1,1); }
+      20% { transform: translateY(3px) scale(1.12,.88); }
+      50% { transform: translateY(-22px) scale(.94,1.08) rotate(-5deg); }
+      80% { transform: translateY(2px) scale(1.08,.92); }
+      100% { transform: translateY(0) scale(1,1); }
+    }
+    @keyframes blWiggle {
+      0%, 100% { transform: rotate(0deg) scale(1); }
+      20% { transform: rotate(-14deg) scale(1.05); }
+      40% { transform: rotate(14deg) scale(1.06); }
+      60% { transform: rotate(-10deg) scale(1.04); }
+      80% { transform: rotate(8deg) scale(1.02); }
+    }
+    @keyframes blTiltL {
+      0%, 100% { transform: rotate(0deg) translateX(0); }
+      40%, 65% { transform: rotate(-16deg) translateX(-6px) translateY(-4px); }
+    }
+    @keyframes blTiltR {
+      0%, 100% { transform: rotate(0deg) translateX(0); }
+      40%, 65% { transform: rotate(16deg) translateX(6px) translateY(-4px); }
+    }
+    @keyframes blSpin {
+      0% { transform: translateY(0) rotate(0deg) scale(1); }
+      45% { transform: translateY(-18px) rotate(190deg) scale(1.1); }
+      100% { transform: translateY(0) rotate(360deg) scale(1); }
+    }
+    @keyframes blPeek {
+      0%, 100% { transform: scale(1) translateY(0); }
+      35% { transform: scale(1.12, .92) translateY(4px); }
+      65% { transform: scale(.96, 1.08) translateY(-10px); }
+    }
     .bl-ai-drawer {
-      position: fixed; right: 18px; bottom: 68px; z-index: 9501;
+      position: fixed; right: 18px; bottom: 100px; z-index: 9501;
       width: min(390px, calc(100vw - 24px)); height: min(520px, calc(100vh - 96px));
       background: #141720; border: 1px solid #353b4d; border-radius: 16px;
       box-shadow: 0 22px 60px rgba(0,0,0,.75); display: none; flex-direction: column;
@@ -82,10 +144,18 @@
   `;
   document.head.appendChild(style);
 
+  const fabWrap = document.createElement('div');
+  fabWrap.className = 'bl-ai-fab-wrap';
+  const bubble = document.createElement('div');
+  bubble.className = 'bl-ai-bubble';
+  bubble.textContent = 'Ask me anything! 🐷✨';
   const fab = document.createElement('button');
   fab.className = 'bl-ai-fab';
-  fab.innerHTML = '<span>✨</span><span>BandLab AI</span>';
-  document.body.appendChild(fab);
+  fab.title = 'Ask me anything! (BandLab AI)';
+  fab.innerHTML = `<img src="${AI_BASE}/mascot.png" alt="BandLab AI Mascot" />`;
+  fabWrap.appendChild(bubble);
+  fabWrap.appendChild(fab);
+  document.body.appendChild(fabWrap);
 
   const drawer = document.createElement('div');
   drawer.className = 'bl-ai-drawer';
@@ -98,9 +168,12 @@
 
   drawer.innerHTML = `
     <div class="bl-ai-head">
-      <div>
-        <strong>✨ BandLab Neural AI Copilot</strong>
-        <small id="blAiSub">RTX 4050 Trained · Cross-App (${CURRENT_APP.toUpperCase()})</small>
+      <div style="display:flex;align-items:center;gap:8px">
+        <img src="${AI_BASE}/mascot.png" alt="" style="width:26px;height:auto;flex:none" />
+        <div>
+          <strong>BandLab AI Copilot</strong>
+          <small id="blAiSub">RTX 4050 Trained · Cross-App (${CURRENT_APP.toUpperCase()})</small>
+        </div>
       </div>
       <div style="display:flex;gap:5px;align-items:center">
         <button id="blAiClear" title="Clear chat history" style="border:1px solid #343a4d;background:#222736;color:#cbd2e2;border-radius:7px;padding:4px 8px;cursor:pointer;font-size:11px">🗑 Clear</button>
@@ -232,14 +305,67 @@
     chatEl.innerHTML = `<div class="bl-msg ai">${WELCOME_HTML}</div>`;
   });
 
-  fab.addEventListener('click', () => {
+  const openToggle = () => {
     drawer.classList.toggle('open');
-    if (drawer.classList.contains('open')) {
+    const isOpen = drawer.classList.contains('open');
+    bubble.classList.toggle('hide', isOpen);
+    if (isOpen) {
+      fabWrap.style.transform = 'translate(0px, 0px)';
       void restoreSharedHistory();
       inputEl.focus();
     }
+  };
+  fab.addEventListener('click', openToggle);
+  bubble.addEventListener('click', openToggle);
+  drawer.querySelector('#blAiClose').addEventListener('click', () => {
+    drawer.classList.remove('open');
+    bubble.classList.remove('hide');
   });
-  drawer.querySelector('#blAiClose').addEventListener('click', () => drawer.classList.remove('open'));
+
+  // --- Cute Random Idle Movements & Rotating "Ask me anything!" Speech Bubble ---
+  const BUBBLE_MSGS = [
+    'Ask me anything! 🐷✨',
+    'Gawa tayo ng beat? 🎹',
+    'Mute vocals? Sabihin mo lang! 🎚',
+    'Need chords or lyrics? 🎸',
+    'Hanap tayo ng song? 🎵',
+    'Ask me anything! 💜',
+    'Ready mag-practice? 🥁',
+    'Click mo lang ako! 🎶',
+  ];
+  const MOVE_CLASSES = ['act-hop', 'act-wiggle', 'act-tiltL', 'act-tiltR', 'act-spin', 'act-peek'];
+  let msgIdx = 0;
+
+  function triggerRandomMove() {
+    if (drawer.classList.contains('open')) return;
+    const cls = MOVE_CLASSES[Math.floor(Math.random() * MOVE_CLASSES.length)];
+    fab.classList.remove(...MOVE_CLASSES);
+    void fab.offsetWidth;
+    fab.classList.add(cls);
+    setTimeout(() => fab.classList.remove(cls), 1150);
+
+    // Subtle playful corner wander (stays safely in bottom-right without blocking UI)
+    const dx = -Math.round(Math.random() * 26);
+    const dy = -Math.round(Math.random() * 14);
+    fabWrap.style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+
+  function scheduleNextMove() {
+    const delay = 2600 + Math.floor(Math.random() * 2800);
+    setTimeout(() => {
+      triggerRandomMove();
+      scheduleNextMove();
+    }, delay);
+  }
+  scheduleNextMove();
+
+  setInterval(() => {
+    if (drawer.classList.contains('open')) return;
+    msgIdx = (msgIdx + 1) % BUBBLE_MSGS.length;
+    bubble.textContent = BUBBLE_MSGS[msgIdx];
+    bubble.classList.add('pop');
+    setTimeout(() => bubble.classList.remove('pop'), 320);
+  }, 4800);
   drawer.querySelector('#blAiForm').addEventListener('submit', e => { e.preventDefault(); void sendPrompt(inputEl.value); });
   drawer.querySelectorAll('[data-bl-chip]').forEach(btn => {
     btn.addEventListener('click', () => void sendPrompt(btn.dataset.blChip));
