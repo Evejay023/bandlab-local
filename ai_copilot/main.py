@@ -377,7 +377,11 @@ async def _startup() -> None:
 
 @app.get("/copilot.js")
 async def serve_copilot_js() -> FileResponse:
-    return FileResponse(BASE_DIR / "copilot.js", media_type="application/javascript")
+    return FileResponse(
+        BASE_DIR / "copilot.js",
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
 
 
 @app.get("/mascot.png")

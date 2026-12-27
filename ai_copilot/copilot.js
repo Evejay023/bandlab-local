@@ -17,76 +17,78 @@
   const style = document.createElement('style');
   style.textContent = `
     .bl-ai-fab-wrap {
-      position: fixed; right: 18px; bottom: 14px; z-index: 9500;
-      display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
-      pointer-events: none; transition: transform 1.6s cubic-bezier(.34,1.3,.64,1);
+      position: fixed; right: 20px; bottom: 16px; z-index: 9500;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      pointer-events: none; touch-action: none; user-select: none;
+      transition: left 1.2s cubic-bezier(.34,1.3,.64,1), top 1.2s cubic-bezier(.34,1.3,.64,1);
     }
+    .bl-ai-fab-wrap.dragging { transition: none !important; }
     .bl-ai-bubble {
       pointer-events: auto; cursor: pointer;
-      background: rgba(24, 21, 38, 0.95); backdrop-filter: blur(8px);
-      border: 1px solid #7c62bf; border-radius: 14px 14px 4px 14px;
-      padding: 6px 11px; color: #f2ebff; font: 700 11.5px/1.25 Inter, "Segoe UI", sans-serif;
-      box-shadow: 0 8px 24px rgba(0,0,0,.55), 0 0 18px rgba(169,139,255,.26);
-      max-width: 210px; white-space: nowrap;
-      transition: opacity .28s ease, transform .28s cubic-bezier(.34,1.56,.64,1);
+      background: rgba(24, 21, 38, 0.96); backdrop-filter: blur(8px);
+      border: 1px solid #8b6fd4; border-radius: 14px;
+      padding: 6px 12px; color: #f5efff; font: 700 11.5px/1.25 Inter, "Segoe UI", sans-serif;
+      box-shadow: 0 8px 24px rgba(0,0,0,.55), 0 0 18px rgba(169,139,255,.32);
+      max-width: 220px; white-space: nowrap;
+      transition: opacity .25s ease, transform .25s cubic-bezier(.34,1.56,.64,1);
     }
-    .bl-ai-bubble.pop { transform: scale(1.06) translateY(-2px); }
+    .bl-ai-bubble.pop { transform: scale(1.08) translateY(-3px); }
     .bl-ai-bubble.hide { opacity: 0; transform: translateY(6px) scale(.92); pointer-events: none; }
     .bl-ai-fab {
       pointer-events: auto; position: relative;
-      width: 68px; height: 78px; padding: 0; border: 0; background: transparent;
-      cursor: pointer; display: grid; place-items: center;
-      filter: drop-shadow(0 8px 16px rgba(0,0,0,.58)) drop-shadow(0 0 14px rgba(169,139,255,.32));
-      transition: transform .18s cubic-bezier(.34,1.56,.64,1), filter .18s;
-      animation: blFloat 2.8s ease-in-out infinite;
+      width: 72px; height: 82px; padding: 0; border: 0; background: transparent;
+      cursor: grab; display: grid; place-items: center; touch-action: none;
+      filter: drop-shadow(0 8px 16px rgba(0,0,0,.6)) drop-shadow(0 0 16px rgba(169,139,255,.36));
+      transition: filter .18s;
+      animation: blFloat 2.1s ease-in-out infinite;
     }
-    .bl-ai-fab img { width: 64px; height: auto; pointer-events: none; user-select: none; }
+    .bl-ai-fab-wrap.dragging .bl-ai-fab { cursor: grabbing; animation: none; transform: scale(1.12) rotate(-6deg); }
+    .bl-ai-fab img { width: 66px; height: auto; pointer-events: none; user-select: none; -webkit-user-drag: none; }
     .bl-ai-fab:hover {
-      transform: scale(1.12) translateY(-4px);
-      filter: drop-shadow(0 12px 22px rgba(0,0,0,.68)) drop-shadow(0 0 22px rgba(169,139,255,.55));
+      filter: drop-shadow(0 12px 24px rgba(0,0,0,.7)) drop-shadow(0 0 24px rgba(169,139,255,.6));
     }
-    .bl-ai-fab:active { transform: scale(.93, 1.07); }
-    .bl-ai-fab.act-hop { animation: blHop .65s cubic-bezier(.28,.84,.42,1) 1; }
-    .bl-ai-fab.act-wiggle { animation: blWiggle .7s ease-in-out 1; }
-    .bl-ai-fab.act-tiltL { animation: blTiltL 1.1s ease-in-out 1; }
-    .bl-ai-fab.act-tiltR { animation: blTiltR 1.1s ease-in-out 1; }
-    .bl-ai-fab.act-spin { animation: blSpin .8s cubic-bezier(.34,1.4,.64,1) 1; }
-    .bl-ai-fab.act-peek { animation: blPeek .95s ease-in-out 1; }
+    .bl-ai-fab.act-hop { animation: blHop .7s cubic-bezier(.28,.84,.42,1) 1 !important; }
+    .bl-ai-fab.act-wiggle { animation: blWiggle .75s ease-in-out 1 !important; }
+    .bl-ai-fab.act-tiltL { animation: blTiltL 1.1s ease-in-out 1 !important; }
+    .bl-ai-fab.act-tiltR { animation: blTiltR 1.1s ease-in-out 1 !important; }
+    .bl-ai-fab.act-spin { animation: blSpin .85s cubic-bezier(.34,1.4,.64,1) 1 !important; }
+    .bl-ai-fab.act-dance { animation: blDance 1.0s ease-in-out 1 !important; }
     @keyframes blFloat {
-      0%, 100% { transform: translateY(0) rotate(0deg); }
-      50% { transform: translateY(-7px) rotate(2deg); }
+      0%, 100% { transform: translateY(0) rotate(-3deg); }
+      50% { transform: translateY(-10px) rotate(4deg); }
     }
     @keyframes blHop {
       0% { transform: translateY(0) scale(1,1); }
-      20% { transform: translateY(3px) scale(1.12,.88); }
-      50% { transform: translateY(-22px) scale(.94,1.08) rotate(-5deg); }
-      80% { transform: translateY(2px) scale(1.08,.92); }
+      20% { transform: translateY(4px) scale(1.15,.85); }
+      50% { transform: translateY(-28px) scale(.92,1.1) rotate(-8deg); }
+      80% { transform: translateY(3px) scale(1.1,.9); }
       100% { transform: translateY(0) scale(1,1); }
     }
     @keyframes blWiggle {
       0%, 100% { transform: rotate(0deg) scale(1); }
-      20% { transform: rotate(-14deg) scale(1.05); }
-      40% { transform: rotate(14deg) scale(1.06); }
-      60% { transform: rotate(-10deg) scale(1.04); }
-      80% { transform: rotate(8deg) scale(1.02); }
+      20% { transform: rotate(-18deg) scale(1.07); }
+      40% { transform: rotate(18deg) scale(1.08); }
+      60% { transform: rotate(-13deg) scale(1.05); }
+      80% { transform: rotate(10deg) scale(1.03); }
     }
     @keyframes blTiltL {
       0%, 100% { transform: rotate(0deg) translateX(0); }
-      40%, 65% { transform: rotate(-16deg) translateX(-6px) translateY(-4px); }
+      40%, 65% { transform: rotate(-20deg) translateX(-8px) translateY(-6px); }
     }
     @keyframes blTiltR {
       0%, 100% { transform: rotate(0deg) translateX(0); }
-      40%, 65% { transform: rotate(16deg) translateX(6px) translateY(-4px); }
+      40%, 65% { transform: rotate(20deg) translateX(8px) translateY(-6px); }
     }
     @keyframes blSpin {
       0% { transform: translateY(0) rotate(0deg) scale(1); }
-      45% { transform: translateY(-18px) rotate(190deg) scale(1.1); }
+      45% { transform: translateY(-24px) rotate(190deg) scale(1.14); }
       100% { transform: translateY(0) rotate(360deg) scale(1); }
     }
-    @keyframes blPeek {
-      0%, 100% { transform: scale(1) translateY(0); }
-      35% { transform: scale(1.12, .92) translateY(4px); }
-      65% { transform: scale(.96, 1.08) translateY(-10px); }
+    @keyframes blDance {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      25% { transform: translateY(-12px) rotate(-14deg) scale(1.06); }
+      50% { transform: translateY(0) rotate(0deg) scale(1.08, .92); }
+      75% { transform: translateY(-12px) rotate(14deg) scale(1.06); }
     }
     .bl-ai-drawer {
       position: fixed; right: 18px; bottom: 100px; z-index: 9501;
@@ -310,16 +312,99 @@
     const isOpen = drawer.classList.contains('open');
     bubble.classList.toggle('hide', isOpen);
     if (isOpen) {
-      fabWrap.style.transform = 'translate(0px, 0px)';
       void restoreSharedHistory();
       inputEl.focus();
     }
   };
-  fab.addEventListener('click', openToggle);
   bubble.addEventListener('click', openToggle);
   drawer.querySelector('#blAiClose').addEventListener('click', () => {
     drawer.classList.remove('open');
     bubble.classList.remove('hide');
+  });
+
+  // --- Draggable Piggy Mascot (Distinguishes Drag vs Click so bubble NEVER disappears on drag!) ---
+  let homePos = {
+    x: Math.max(12, window.innerWidth - 155),
+    y: Math.max(12, window.innerHeight - 135),
+  };
+  try {
+    const savedPos = JSON.parse(localStorage.getItem('bandlab_piggy_pos') || 'null');
+    if (savedPos && Number.isFinite(savedPos.x) && Number.isFinite(savedPos.y)) {
+      homePos.x = Math.max(10, Math.min(window.innerWidth - 130, savedPos.x));
+      homePos.y = Math.max(10, Math.min(window.innerHeight - 125, savedPos.y));
+    }
+  } catch { /* ignore */ }
+
+  function setWrapPos(x, y) {
+    const cx = Math.max(8, Math.min(window.innerWidth - 125, x));
+    const cy = Math.max(8, Math.min(window.innerHeight - 120, y));
+    fabWrap.style.right = 'auto';
+    fabWrap.style.bottom = 'auto';
+    fabWrap.style.left = `${cx}px`;
+    fabWrap.style.top = `${cy}px`;
+    return { x: cx, y: cy };
+  }
+  setWrapPos(homePos.x, homePos.y);
+
+  let dragState = null;
+  let justDragged = false;
+
+  fab.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    fab.setPointerCapture(e.pointerId);
+    const rect = fabWrap.getBoundingClientRect();
+    dragState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      moved: false,
+    };
+  });
+
+  fab.addEventListener('pointermove', e => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (!dragState.moved && Math.hypot(dx, dy) > 6) {
+      dragState.moved = true;
+      fabWrap.classList.add('dragging');
+      bubble.classList.remove('hide');
+      bubble.textContent = 'Wheee! 🐷✨';
+    }
+    if (dragState.moved) {
+      setWrapPos(dragState.origLeft + dx, dragState.origTop + dy);
+    }
+  });
+
+  function finishDrag(e) {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const wasDrag = dragState.moved;
+    dragState = null;
+    fabWrap.classList.remove('dragging');
+    if (wasDrag) {
+      justDragged = true;
+      const rect = fabWrap.getBoundingClientRect();
+      homePos = setWrapPos(rect.left, rect.top);
+      try { localStorage.setItem('bandlab_piggy_pos', JSON.stringify(homePos)); } catch { /* ignore */ }
+      if (!drawer.classList.contains('open')) {
+        bubble.classList.remove('hide');
+        bubble.textContent = BUBBLE_MSGS[msgIdx];
+        bubble.classList.add('pop');
+        setTimeout(() => bubble.classList.remove('pop'), 320);
+      }
+      setTimeout(() => { justDragged = false; }, 120);
+    } else {
+      openToggle();
+    }
+  }
+  fab.addEventListener('pointerup', finishDrag);
+  fab.addEventListener('pointercancel', finishDrag);
+  fab.addEventListener('dragstart', e => e.preventDefault());
+  window.addEventListener('resize', () => {
+    homePos = setWrapPos(homePos.x, homePos.y);
   });
 
   // --- Cute Random Idle Movements & Rotating "Ask me anything!" Speech Bubble ---
@@ -333,39 +418,41 @@
     'Ready mag-practice? 🥁',
     'Click mo lang ako! 🎶',
   ];
-  const MOVE_CLASSES = ['act-hop', 'act-wiggle', 'act-tiltL', 'act-tiltR', 'act-spin', 'act-peek'];
+  const MOVE_CLASSES = ['act-hop', 'act-wiggle', 'act-tiltL', 'act-tiltR', 'act-spin', 'act-dance'];
   let msgIdx = 0;
 
   function triggerRandomMove() {
-    if (drawer.classList.contains('open')) return;
+    if (drawer.classList.contains('open') || dragState) return;
     const cls = MOVE_CLASSES[Math.floor(Math.random() * MOVE_CLASSES.length)];
     fab.classList.remove(...MOVE_CLASSES);
     void fab.offsetWidth;
     fab.classList.add(cls);
     setTimeout(() => fab.classList.remove(cls), 1150);
 
-    // Subtle playful corner wander (stays safely in bottom-right without blocking UI)
-    const dx = -Math.round(Math.random() * 26);
-    const dy = -Math.round(Math.random() * 14);
-    fabWrap.style.transform = `translate(${dx}px, ${dy}px)`;
+    // Playful little roam around current home position (stays safely inside screen)
+    const ox = Math.round((Math.random() - 0.5) * 70);
+    const oy = Math.round((Math.random() - 0.5) * 36);
+    setWrapPos(homePos.x + ox, homePos.y + oy);
   }
 
   function scheduleNextMove() {
-    const delay = 2600 + Math.floor(Math.random() * 2800);
+    const delay = 2100 + Math.floor(Math.random() * 2200);
     setTimeout(() => {
       triggerRandomMove();
       scheduleNextMove();
     }, delay);
   }
+  setTimeout(triggerRandomMove, 900);
   scheduleNextMove();
 
   setInterval(() => {
-    if (drawer.classList.contains('open')) return;
+    if (drawer.classList.contains('open') || dragState) return;
+    bubble.classList.remove('hide');
     msgIdx = (msgIdx + 1) % BUBBLE_MSGS.length;
     bubble.textContent = BUBBLE_MSGS[msgIdx];
     bubble.classList.add('pop');
     setTimeout(() => bubble.classList.remove('pop'), 320);
-  }, 4800);
+  }, 4200);
   drawer.querySelector('#blAiForm').addEventListener('submit', e => { e.preventDefault(); void sendPrompt(inputEl.value); });
   drawer.querySelectorAll('[data-bl-chip]').forEach(btn => {
     btn.addEventListener('click', () => void sendPrompt(btn.dataset.blChip));
