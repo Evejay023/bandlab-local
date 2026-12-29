@@ -55,6 +55,14 @@ PROVIDER_DEFS: list[dict[str, str]] = [
         "note": "Smart multilingual European LLM (Free Tier)",
     },
     {
+        "id": "nvidia",
+        "name": "NVIDIA NIM (Llama 3.3 70B)",
+        "env_key": "NVIDIA_API_KEY",
+        "model": "meta/llama-3.3-70b-instruct",
+        "signup_url": "https://build.nvidia.com/",
+        "note": "NVIDIA NIM free credits · 70B reasoning",
+    },
+    {
         "id": "cerebras",
         "name": "Cerebras (Llama 3.3 70B)",
         "env_key": "CEREBRAS_API_KEY",
@@ -225,6 +233,11 @@ def chat_with_free_providers(
             elif pid == "mistral":
                 txt = _call_openai_compat(
                     "https://api.mistral.ai/v1/chat/completions",
+                    key, p["model"], system_prompt, messages, max_tokens, temperature,
+                )
+            elif pid == "nvidia":
+                txt = _call_openai_compat(
+                    "https://integrate.api.nvidia.com/v1/chat/completions",
                     key, p["model"], system_prompt, messages, max_tokens, temperature,
                 )
             elif pid == "cerebras":

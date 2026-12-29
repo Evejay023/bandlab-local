@@ -209,11 +209,12 @@
       <div class="bl-train-box">
         <label>Active Cloud AI Strategy:</label>
         <select id="blPrefProv">
-          <option value="auto">⚡ Auto-Failover (Gemini → Groq → OpenRouter → Mistral → Cerebras)</option>
+          <option value="auto">⚡ Auto-Failover (Gemini → Groq → OpenRouter → Mistral → NVIDIA → Cerebras)</option>
           <option value="gemini">Google Gemini 2.5 Flash</option>
           <option value="groq">Groq (Llama 3.3 70B)</option>
           <option value="openrouter">OpenRouter (Free Models)</option>
           <option value="mistral">Mistral AI (Small Latest)</option>
+          <option value="nvidia">NVIDIA NIM (Llama 3.3 70B)</option>
           <option value="cerebras">Cerebras (Llama 3.3 70B)</option>
         </select>
         <div id="blProvidersList">Loading free providers…</div>
