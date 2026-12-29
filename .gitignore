@@ -43,3 +43,4 @@ Thumbs.db
 # BandLab AI local private chat history & user-taught data
 ai_copilot/chat_history.json
 ai_copilot/user_training_data.json
+ai_copilot/.env

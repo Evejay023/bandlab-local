@@ -29,6 +29,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from composer import compose_workshop_project
 from dataset import INTENTS
+from providers import chat_with_free_providers, get_provider_status, save_env_values
 from train_model import (
     BASE_DIR,
     MODEL_PATH,
@@ -272,97 +273,35 @@ class CommandRequest(BaseModel):
     app_context: str = ""
 
 
-OLLAMA_URL = "http://127.0.0.1:11434"
-OLLAMA_MODEL = "gemma3:4b"
+class ProviderConfigRequest(BaseModel):
+    preferred: Optional[str] = None
+    keys: dict[str, str] = Field(default_factory=dict)
+
 
 BANDLAB_SYSTEM_PROMPT = (
-    "You are BandLab Local AI (powered by Google Gemma 3 4B + RTX 4050 Neural Command Brain), "
-    "a friendly, sharp Filipino-English (Taglish) musician, audio engineer, worship leader, and music producer assistant.\n"
+    "You are Neon Bot AI, the friendly, sharp Filipino-English (Taglish) musician, audio engineer, "
+    "worship leader, and music producer copilot inside BandLab Local.\n"
     "You live inside the BandLab Local 4-app suite:\n"
-    "1. Practice Studio (:5173): AI stem separation (Ultra Deep 14-stem, Pro 7-stem, 6-stem, 4-stem), mute/solo/volume, A-B loop, presets.\n"
+    "1. Practice Studio (:5173): AI stem separation (Ultra Deep 14-stem, Pro 7-stem, 6-stem, 4-stem), mute/solo/volume, A-B loop, presets, and Studio Visualizer (Drums, Key, Chords, Piano, Guitar, Bass & Synced Lyrics).\n"
     "2. Production Workshop (:5174): 57+ instruments, Drum Machine, Piano Roll, FX rack, WAV export.\n"
     "3. Media Downloader (:5175): Zero-ads batch MP3/MP4 downloader to Desktop\\Music.\n"
     "4. Auto-Player & AI DJ (:5176): YouTube IFrame jukebox, screenshot OCR, live charts, artist catalog search.\n"
-    "Speak natural, clear, conversational Taglish or English matching the user's language (never use weird literal Tagalog translations). "
-    "Be concise, smart, and accurate about chords, music theory, worship setlists, audio mixing/EQ, and BandLab Local."
+    "Speak natural, clear, conversational Taglish or English matching the user's language. "
+    "Never pretend you edited DAW tracks when answering a general chat question — only answer questions, chords, mixing tips, worship setlists, or tell the user the exact command to run."
 )
 
 
-def _ensure_ollama_running() -> None:
-    try:
-        with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=1.2):
-            return
-    except Exception:
-        pass
-    exe = shutil.which("ollama")
-    if not exe:
-        return
-    try:
-        env = dict(os.environ)
-        if Path("E:/").exists():
-            e_models = Path("E:/OllamaModels")
-            e_models.mkdir(parents=True, exist_ok=True)
-            env.setdefault("OLLAMA_MODELS", str(e_models))
-        flags = (
-            getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            | getattr(subprocess, "DETACHED_PROCESS", 0)
-            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        )
-        subprocess.Popen(
-            [exe, "serve"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=env,
-            creationflags=flags,
-        )
-        for _ in range(25):
-            time.sleep(0.4)
-            try:
-                with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=1.5):
-                    return
-            except Exception:
-                continue
-    except Exception:
-        pass
-
-
-def _ask_ollama_sync(prompt: str, history: list[dict[str, str]], current_app: str, app_context: str = "") -> tuple[str, str]:
-    _ensure_ollama_running()
+def _ask_cloud_llm_sync(prompt: str, history: list[dict[str, str]], current_app: str, app_context: str = "") -> tuple[str, str]:
     ctx_note = f"\nLive app context: {app_context}" if app_context else ""
-    messages = [{"role": "system", "content": f"{BANDLAB_SYSTEM_PROMPT}\nUser is currently in app: {current_app}.{ctx_note}"}]
+    sys_prompt = f"{BANDLAB_SYSTEM_PROMPT}\nUser is currently in app: {current_app}.{ctx_note}"
+    messages: list[dict[str, str]] = []
     for h in history[-8:]:
         role = h.get("role")
         content = (h.get("content") or "").strip()
         if role in ("user", "assistant") and content:
             messages.append({"role": role, "content": content})
     messages.append({"role": "user", "content": prompt})
-
-    body = json.dumps({
-        "model": OLLAMA_MODEL,
-        "messages": messages,
-        "stream": False,
-        "options": {"num_ctx": 4096, "temperature": 0.7, "num_predict": 320},
-    }).encode("utf-8")
-
-    req = urllib.request.Request(
-        f"{OLLAMA_URL}/api/chat",
-        data=body,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=75) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            text = (data.get("message", {}).get("content") or "").strip()
-            if text:
-                return text, OLLAMA_MODEL
-    except Exception:
-        pass
-    return (
-        "Kumusta! Pwede mo akong tanungin ng kahit ano about music, chords, mixing, o utusan sa BandLab Local. "
-        "(Note: mukhang naglo-load pa o offline si Ollama `qwen2.5:3b` — siguraduhing tapos na ang download at bukas si Ollama!)",
-        "fallback",
-    )
+    return chat_with_free_providers(sys_prompt, messages, max_tokens=420, temperature=0.65)
 
 
 class TeachRequest(BaseModel):
@@ -384,9 +323,29 @@ async def serve_copilot_js() -> FileResponse:
     )
 
 
-@app.get("/mascot.png")
-async def serve_mascot_png() -> FileResponse:
-    return FileResponse(BASE_DIR / "mascot.png", media_type="image/png")
+@app.get("/neon_bot.svg")
+async def serve_neon_bot_svg() -> FileResponse:
+    return FileResponse(
+        BASE_DIR / "neon_bot.svg",
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
+
+
+@app.get("/api/ai/providers")
+async def api_get_providers():
+    return get_provider_status()
+
+
+@app.post("/api/ai/providers")
+async def api_save_providers(req: ProviderConfigRequest):
+    updates: dict[str, str] = {}
+    if req.preferred:
+        updates["PREFERRED_PROVIDER"] = req.preferred
+    for k, v in req.keys.items():
+        updates[k] = v
+    save_env_values(updates)
+    return get_provider_status()
 
 
 @app.get("/api/ai/status")
@@ -399,9 +358,10 @@ async def ai_status():
             pass
     return {
         "status": "ready",
-        "model": "BandLabNeuralBrain (PyTorch GPU-Trained)",
+        "model": "Neon Bot AI (Multi-Provider Free Cloud + Neural Router)",
         "intents": _brain_intents,
         "report": report,
+        "providers": get_provider_status(),
     }
 
 
@@ -494,8 +454,8 @@ async def handle_command(req: CommandRequest):
     )
     if looks_like_question:
         server_hist = [{"role": m["role"], "content": m["content"]} for m in _load_chat_history()[-10:] if m.get("role") in ("user", "assistant")]
-        llm_reply, llm_model = await asyncio.to_thread(_ask_ollama_sync, prompt, req.history or server_hist, req.current_app, req.app_context)
-        meta_label = f"🤖 {llm_model} · Local RTX 4050"
+        llm_reply, llm_model = await asyncio.to_thread(_ask_cloud_llm_sync, prompt, req.history or server_hist, req.current_app, req.app_context)
+        meta_label = f"⚡ {llm_model}"
         _append_chat_history(prompt, llm_reply, meta=meta_label)
         return {
             "intent": "general_chat",

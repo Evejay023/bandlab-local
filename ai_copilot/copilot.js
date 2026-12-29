@@ -44,6 +44,12 @@
     }
     .bl-ai-fab-wrap.dragging .bl-ai-fab { cursor: grabbing; animation: none; transform: scale(1.12) rotate(-6deg); }
     .bl-ai-fab img { width: 66px; height: auto; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+    .bl-prov-row { background: #141822; border: 1px solid #2b3144; border-radius: 9px; padding: 8px 9px; margin-bottom: 7px; }
+    .bl-prov-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; font-size: 11.5px; }
+    .bl-prov-badge { font-size: 9.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px; background: #242938; color: #959eb5; }
+    .bl-prov-badge.ok { background: #133128; color: #6ee7b7; border: 1px solid #215e49; }
+    .bl-prov-link { font-size: 10px; color: #a78bfa; text-decoration: none; font-weight: 650; }
+    .bl-prov-link:hover { text-decoration: underline; }
     .bl-ai-fab:hover {
       filter: drop-shadow(0 12px 24px rgba(0,0,0,.7)) drop-shadow(0 0 24px rgba(169,139,255,.6));
     }
@@ -150,11 +156,11 @@
   fabWrap.className = 'bl-ai-fab-wrap';
   const bubble = document.createElement('div');
   bubble.className = 'bl-ai-bubble';
-  bubble.textContent = 'Ask me anything! 🐷✨';
+  bubble.textContent = 'Ask Neon Bot anything! ⚡';
   const fab = document.createElement('button');
   fab.className = 'bl-ai-fab';
-  fab.title = 'Ask me anything! (BandLab AI)';
-  fab.innerHTML = `<img src="${AI_BASE}/mascot.png" alt="BandLab AI Mascot" />`;
+  fab.title = 'Ask Neon Bot AI anything! (BandLab Local)';
+  fab.innerHTML = `<img src="${AI_BASE}/neon_bot.svg" alt="Neon Bot AI" />`;
   fabWrap.appendChild(bubble);
   fabWrap.appendChild(fab);
   document.body.appendChild(fabWrap);
@@ -171,10 +177,10 @@
   drawer.innerHTML = `
     <div class="bl-ai-head">
       <div style="display:flex;align-items:center;gap:8px">
-        <img src="${AI_BASE}/mascot.png" alt="" style="width:26px;height:auto;flex:none" />
+        <img src="${AI_BASE}/neon_bot.svg" alt="" style="width:28px;height:auto;flex:none" />
         <div>
-          <strong>BandLab AI Copilot</strong>
-          <small id="blAiSub">RTX 4050 Trained · Cross-App (${CURRENT_APP.toUpperCase()})</small>
+          <strong>Neon Bot AI</strong>
+          <small id="blAiSub">Free Cloud AI + Cross-App (${CURRENT_APP.toUpperCase()})</small>
         </div>
       </div>
       <div style="display:flex;gap:5px;align-items:center">
@@ -183,20 +189,37 @@
       </div>
     </div>
     <div class="bl-ai-tabs">
-      <button class="bl-ai-tab active" data-bl-tab="chat">💬 Command AI</button>
-      <button class="bl-ai-tab" data-bl-tab="train">🧠 Train on RTX 4050</button>
+      <button class="bl-ai-tab active" data-bl-tab="chat">💬 Chat & Command</button>
+      <button class="bl-ai-tab" data-bl-tab="keys">⚙ API Keys</button>
+      <button class="bl-ai-tab" data-bl-tab="train">🧠 Train</button>
     </div>
     <div id="blChatPane" style="display:flex;flex-direction:column;flex:1;min-height:0">
       <div id="blAiChat" class="bl-ai-chat">
-        <div class="bl-msg ai">Kumusta! Ako ang local <b>BandLab AI</b> mo (<b>Google Gemma 3 4B</b> + <b>RTX 4050 Neural Command Brain</b>). Pwede ka magtanong ng kahit ano (chords, mixing, worship lineup, music theory) o utusan akong mag-mute/solo, gumawa ng beat, mag-search, o mag-download!</div>
+        <div class="bl-msg ai">Kumusta! Ako si <b>Neon Bot AI</b> ⚡ (Multi-Provider Free Cloud AI + Cross-App Copilot). Pwede ka magtanong ng kahit ano o utusan akong mag-mute/solo, gumawa ng kahit anong beat sa Workshop, mag-search, o mag-download!</div>
       </div>
       <div class="bl-ai-chips">
         ${quickChips.map(c => `<button class="bl-chip" data-bl-chip="${c.replace(/"/g, '&quot;')}">${c}</button>`).join('')}
       </div>
       <form id="blAiForm" class="bl-ai-form">
-        <input id="blAiInput" type="text" placeholder="Utos sa AI (hal. i mute vocals, gawa worship beat)…" autocomplete="off" />
+        <input id="blAiInput" type="text" placeholder="Ask Neon Bot (hal. gawa horror beat, vocal only)…" autocomplete="off" />
         <button class="bl-ai-send" type="submit">Send</button>
       </form>
+    </div>
+    <div id="blKeysPane" class="bl-train-pane">
+      <div class="bl-train-box">
+        <label>Active Cloud AI Strategy:</label>
+        <select id="blPrefProv">
+          <option value="auto">⚡ Auto-Failover (Gemini → Groq → OpenRouter → Mistral → Cerebras)</option>
+          <option value="gemini">Google Gemini 2.5 Flash</option>
+          <option value="groq">Groq (Llama 3.3 70B)</option>
+          <option value="openrouter">OpenRouter (Free Models)</option>
+          <option value="mistral">Mistral AI (Small Latest)</option>
+          <option value="cerebras">Cerebras (Llama 3.3 70B)</option>
+        </select>
+        <div id="blProvidersList">Loading free providers…</div>
+        <button id="blSaveKeysBtn" class="bl-ai-send" style="width:100%;margin-top:4px">💾 Save API Keys to Local .env</button>
+        <div id="blKeysMsg" style="margin-top:7px;font-size:11px;color:#6ee7b7"></div>
+      </div>
     </div>
     <div id="blTrainPane" class="bl-train-pane">
       <div class="bl-train-box" id="blModelStats">Loading GPU model stats…</div>
@@ -247,7 +270,7 @@
     if (!prompt) return;
     addMsg('user', prompt);
     inputEl.value = '';
-    const thinkingEl = addMsg('ai', '⏳ Thinking on RTX 4050 (Gemma 3 4B)…');
+    const thinkingEl = addMsg('ai', '⚡ Neon Bot is thinking…');
     const nowTitle = document.getElementById('nowTitle')?.textContent?.trim() || '';
     const appCtx = nowTitle ? `Now Playing: ${nowTitle}` : '';
     try {
@@ -261,7 +284,7 @@
       if (!res.ok) throw new Error(data.detail || 'AI error');
       chatHistory.push({ role: 'user', content: prompt }, { role: 'assistant', content: data.reply || '' });
       let meta = data.action === 'general_chat'
-        ? `<span>🤖 ${data.payload?.llm_model || 'gemma3:4b'} · Local RTX 4050</span>`
+        ? `<span>⚡ ${data.payload?.llm_model || 'Cloud AI'}</span>`
         : `<span>🧠 ${data.intent} (${Math.round((data.confidence || 0) * 100)}%)</span>`;
       if (data.cross_app && data.target_url) {
         meta += `<a class="bl-msg-link" href="${data.target_url}" target="_blank">Open ${data.target_app.toUpperCase()} ↗</a>`;
@@ -275,7 +298,7 @@
     }
   }
 
-  const WELCOME_HTML = 'Kumusta! Ako ang local <b>BandLab AI</b> mo (<b>Google Gemma 3 4B</b> + <b>RTX 4050 Neural Command Brain</b>). Pwede ka magtanong ng kahit ano (chords, mixing, worship lineup, music theory) o utusan akong mag-mute/solo, gumawa ng beat, mag-search, o mag-download!';
+  const WELCOME_HTML = 'Kumusta! Ako si <b>Neon Bot AI</b> ⚡ (Multi-Provider Free Cloud AI + Cross-App Copilot). Pwede ka magtanong ng kahit ano o utusan akong mag-mute/solo, gumawa ng kahit anong beat sa Workshop, mag-search, o mag-download!';
 
   async function restoreSharedHistory() {
     try {
@@ -372,7 +395,7 @@
       dragState.moved = true;
       fabWrap.classList.add('dragging');
       bubble.classList.remove('hide');
-      bubble.textContent = 'Wheee! 🐷✨';
+      bubble.textContent = 'Wheee! ⚡🤖';
     }
     if (dragState.moved) {
       setWrapPos(dragState.origLeft + dx, dragState.origTop + dy);
@@ -407,16 +430,16 @@
     homePos = setWrapPos(homePos.x, homePos.y);
   });
 
-  // --- Cute Random Idle Movements & Rotating "Ask me anything!" Speech Bubble ---
+  // --- Cute Random Idle Movements & Rotating "Ask Neon Bot anything!" Speech Bubble ---
   const BUBBLE_MSGS = [
-    'Ask me anything! 🐷✨',
+    'Ask Neon Bot anything! ⚡',
     'Gawa tayo ng beat? 🎹',
     'Mute vocals? Sabihin mo lang! 🎚',
     'Need chords or lyrics? 🎸',
     'Hanap tayo ng song? 🎵',
-    'Ask me anything! 💜',
+    'Ask me anything! 💜🤖',
     'Ready mag-practice? 🥁',
-    'Click mo lang ako! 🎶',
+    'Click mo lang ako! ✨',
   ];
   const MOVE_CLASSES = ['act-hop', 'act-wiggle', 'act-tiltL', 'act-tiltR', 'act-spin', 'act-dance'];
   let msgIdx = 0;
@@ -458,25 +481,49 @@
     btn.addEventListener('click', () => void sendPrompt(btn.dataset.blChip));
   });
 
+  async function loadProvidersUi() {
+    try {
+      const res = await fetch(`${AI_BASE}/api/ai/providers`);
+      if (!res.ok) return;
+      const data = await res.json();
+      drawer.querySelector('#blPrefProv').value = data.preferred || 'auto';
+      const box = drawer.querySelector('#blProvidersList');
+      box.innerHTML = (data.providers || []).map(p => `
+        <div class="bl-prov-row">
+          <div class="bl-prov-top">
+            <strong>${p.name}</strong>
+            <span class="bl-prov-badge ${p.configured ? 'ok' : ''}">${p.configured ? '🟢 Ready' : '⚪ Not Set'}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+            <small style="font-size:10px;color:#8e96ac">${p.note}</small>
+            <a class="bl-prov-link" href="${p.signup_url}" target="_blank" rel="noopener">Get Free Key ↗</a>
+          </div>
+          <input type="password" data-env-key="${p.env_key}" placeholder="${p.configured ? 'Saved (' + p.masked_key + ') — paste new key to replace' : 'Paste ' + p.env_key + '…'}" style="margin-bottom:0" />
+        </div>
+      `).join('');
+    } catch { /* ignore */ }
+  }
+
   async function loadStats() {
     try {
       const res = await fetch(`${AI_BASE}/api/ai/status`);
       const data = await res.json();
       const r = data.report || {};
-      drawer.querySelector('#blAiSub').textContent = `${r.device || 'GPU'} · ${r.val_accuracy_pct || 0}% Acc · ${r.num_samples || 0} samples`;
+      const readyN = data.providers?.ready_count ?? 0;
+      drawer.querySelector('#blAiSub').textContent = readyN > 0
+        ? `⚡ ${readyN} Cloud Provider${readyN > 1 ? 's' : ''} Ready · Cross-App (${CURRENT_APP.toUpperCase()})`
+        : `⚙ Add Free API Key in Keys Tab · Cross-App (${CURRENT_APP.toUpperCase()})`;
       drawer.querySelector('#blModelStats').innerHTML = `
-        <b>PyTorch Model:</b> BandLabNeuralBrain<br>
-        <b>GPU Device:</b> ${r.device || 'RTX 4050'}<br>
-        <b>Validation Accuracy:</b> <span style="color:#6ee7b7"><b>${r.val_accuracy_pct || 0}%</b></span><br>
-        <b>Training Samples:</b> ${r.num_samples || 0} (${r.user_taught_samples || 0} user-taught)<br>
-        <b>Model Size:</b> ${r.model_size_kb || 0} KB · Trained in ${r.elapsed_sec || 0}s
+        <b>Cloud Brain:</b> ${readyN} Free Provider(s) Connected<br>
+        <b>Command Router:</b> BandLabNeuralBrain (${r.val_accuracy_pct || 100}% Acc)<br>
+        <b>Training Samples:</b> ${r.num_samples || 0} (${r.user_taught_samples || 0} user-taught)
       `;
       const sel = drawer.querySelector('#blTeachIntent');
       if (!sel.options.length && Array.isArray(data.intents)) {
         sel.innerHTML = data.intents.map(i => `<option value="${i}">${i}</option>`).join('');
       }
     } catch {
-      drawer.querySelector('#blModelStats').textContent = 'AI Brain (:5177) offline — run start_ai.bat or start.bat.';
+      drawer.querySelector('#blModelStats').textContent = 'Neon Bot AI (:5177) offline — run start_ai.bat or start.bat.';
     }
   }
 
@@ -484,11 +531,38 @@
     tab.addEventListener('click', () => {
       drawer.querySelectorAll('.bl-ai-tab').forEach(t => t.classList.remove('active'));
       tab.classList.add('active');
-      const isTrain = tab.dataset.blTab === 'train';
-      drawer.querySelector('#blChatPane').style.display = isTrain ? 'none' : 'flex';
-      drawer.querySelector('#blTrainPane').classList.toggle('active', isTrain);
-      if (isTrain) void loadStats();
+      const target = tab.dataset.blTab;
+      drawer.querySelector('#blChatPane').style.display = target === 'chat' ? 'flex' : 'none';
+      drawer.querySelector('#blKeysPane').classList.toggle('active', target === 'keys');
+      drawer.querySelector('#blTrainPane').classList.toggle('active', target === 'train');
+      if (target === 'keys') void loadProvidersUi();
+      if (target === 'train') void loadStats();
     });
+  });
+
+  drawer.querySelector('#blSaveKeysBtn').addEventListener('click', async () => {
+    const preferred = drawer.querySelector('#blPrefProv').value;
+    const keys = {};
+    drawer.querySelectorAll('#blProvidersList input[data-env-key]').forEach(inp => {
+      const val = inp.value.trim();
+      if (val) keys[inp.dataset.envKey] = val;
+    });
+    const msg = drawer.querySelector('#blKeysMsg');
+    msg.textContent = 'Saving to local ai_copilot/.env…';
+    try {
+      const res = await fetch(`${AI_BASE}/api/ai/providers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preferred, keys }),
+      });
+      if (!res.ok) throw new Error('Could not save keys');
+      const data = await res.json();
+      msg.textContent = `✅ Saved! ${data.ready_count} free provider(s) active (preferred: ${data.preferred}).`;
+      void loadProvidersUi();
+      void loadStats();
+    } catch (e) {
+      msg.textContent = '❌ ' + e.message;
+    }
   });
 
   drawer.querySelector('#blTeachBtn').addEventListener('click', async () => {

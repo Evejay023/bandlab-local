@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import json
 import re
-import urllib.request
 import uuid
 from typing import Any
+
+from providers import chat_with_free_providers, get_provider_status
 
 NOTE_TO_SEMI = {
     "C": 0, "C#": 1, "DB": 1, "D": 2, "D#": 3, "EB": 3, "E": 4,
@@ -199,41 +200,34 @@ def _gen_bass_notes(root_semi: int, chords: list[tuple[int, str]], groove: str =
     return notes
 
 
-def _ask_gemma_blueprint(prompt: str) -> dict[str, Any] | None:
-    """Ask local Gemma 3 4B to design a custom music blueprint JSON for creative/unusual prompts."""
+def _ask_cloud_blueprint(prompt: str) -> tuple[dict[str, Any] | None, str]:
+    """Ask any configured Free Cloud AI provider (Gemini / Groq / OpenRouter / Mistral / Cerebras) for a custom beat blueprint."""
+    if get_provider_status()["ready_count"] == 0:
+        return None, ""
     sys_msg = (
-        "You are a DAW music director. Output ONLY valid compact JSON with no markdown fences:\n"
-        '{"name":"short title","bpm":110,"key":"C","scale":"minor|major|horror|dark|cinematic|trap|lofi|worship|funk|rock",'
-        '"lead_inst":"valid_id","pad_inst":"valid_id","bass_inst":"valid_id","drum_kit":"drum_tr808|drum_acoustic|drum_linndrum"}\n'
-        "Valid lead/pad IDs: acoustic_grand_piano, electric_piano_1, church_organ, harpsichord, string_ensemble_1, "
-        "violin, cello, choir_aahs, brass_section, lead_2_sawtooth, pad_2_warm, overdriven_guitar, distortion_guitar, "
-        "acoustic_guitar_steel, electric_guitar_clean, flute.\n"
-        "Valid bass IDs: synth_bass_2, synth_bass_1, electric_bass_finger, slap_bass_1, tuba."
-    )
-    body = json.dumps({
-        "model": "gemma3:4b",
-        "messages": [
-            {"role": "system", "content": sys_msg},
-            {"role": "user", "content": f"Compose a music blueprint for: {prompt}"},
-        ],
-        "stream": False,
-        "options": {"num_ctx": 2048, "temperature": 0.4, "num_predict": 140},
-    }).encode("utf-8")
-    req = urllib.request.Request(
-        "http://127.0.0.1:11434/api/chat",
-        data=body,
-        headers={"Content-Type": "application/json"},
-        method="POST",
+        "You are a pro DAW music producer for BandLab Local Production Workshop. "
+        "Output ONLY valid compact JSON with NO markdown fences:\n"
+        '{"name":"short title","bpm":110,"key":"C","scale":"minor|major|horror|dark|cinematic|trap|lofi|worship|funk|rock|arcade|western",'
+        '"rhythm":"arp|stabs|pad|worship|horror_pulse","drum_style":"trap|boombap|rock|worship|lofi|horror|arcade|funk",'
+        '"lead_inst":"valid_id","pad_inst":"valid_id","bass_inst":"valid_id","drum_kit":"drum_tr808|drum_acoustic|drum_linndrum|drum_cr78"}\n'
+        "Valid lead/pad IDs: acoustic_grand_piano, electric_piano_1, church_organ, harpsichord, clavinet, string_ensemble_1, "
+        "violin, cello, choir_aahs, brass_section, lead_1_square, lead_2_sawtooth, pad_2_warm, overdriven_guitar, distortion_guitar, "
+        "acoustic_guitar_steel, acoustic_guitar_nylon, electric_guitar_clean, flute.\n"
+        "Valid bass IDs: synth_bass_2, synth_bass_1, electric_bass_finger, slap_bass_1, acoustic_bass, tuba."
     )
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            txt = (json.loads(resp.read().decode("utf-8")).get("message", {}).get("content") or "").strip()
-            m = re.search(r"\{[\s\S]*\}", txt)
-            if m:
-                return json.loads(m.group(0))
+        txt, provider_name = chat_with_free_providers(
+            sys_msg,
+            [{"role": "user", "content": f"Design a music production blueprint for: {prompt}"}],
+            max_tokens=220,
+            temperature=0.45,
+        )
+        m = re.search(r"\{[\s\S]*\}", txt)
+        if m:
+            return json.loads(m.group(0)), provider_name
     except Exception:
         pass
-    return None
+    return None, ""
 
 
 def compose_workshop_project(prompt: str) -> tuple[dict[str, Any], str]:
@@ -464,23 +458,27 @@ def compose_workshop_project(prompt: str) -> tuple[dict[str, Any], str]:
         }
         return project, f"Composed **{style_name}** at **{bpm} BPM**!"
 
-    # 6. CUSTOM CREATIVE REQUEST -> Ask Gemma 3 4B for dynamic instrument & scale blueprint!
-    bp = _ask_gemma_blueprint(prompt)
+    # 6. CUSTOM CREATIVE REQUEST -> Ask Free Cloud AI (Gemini / Groq / OpenRouter / Mistral / Cerebras) for dynamic blueprint!
+    bp, cloud_provider = _ask_cloud_blueprint(prompt)
     if bp:
         key, bpm = _extract_key_and_bpm(prompt, str(bp.get("key", "D")).upper() if str(bp.get("key", "")).upper() in NOTE_TO_SEMI else "D", int(bp.get("bpm", 105)))
         bpm = max(55, min(190, bpm))
         semi = NOTE_TO_SEMI[key]
         scale = str(bp.get("scale", "minor")).lower()
+        rhythm = str(bp.get("rhythm", "arp")).lower()
+        if rhythm not in ("arp", "stabs", "pad", "worship", "horror_pulse"):
+            rhythm = "arp"
         chords = (
             [(0, "tritone"), (1, "dim"), (6, "cluster"), (0, "dim")] if scale in ("horror", "dark")
-            else ([(0, "min"), (8, "maj"), (3, "maj"), (10, "maj")] if scale in ("minor", "cinematic", "trap") else [(0, "maj"), (7, "maj"), (9, "min"), (5, "maj")])
+            else ([(0, "min"), (8, "maj"), (3, "maj"), (10, "maj")] if scale in ("minor", "cinematic", "trap", "western") else [(0, "maj"), (7, "maj"), (9, "min"), (5, "maj")])
         )
-        drums = {
-            "kick":         [1,0,0,0, 0,0,1,0, 1,0,1,0, 0,0,0,0],
-            "snare":        [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
-            "hihat-closed": [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0],
-        }
-        title = str(bp.get("name") or f"AI Custom Track ({key})")[:48]
+        dstyle = str(bp.get("drum_style", "rock")).lower()
+        drums = (
+            {"kick": [1,0,0,0, 0,0,0,1, 0,0,1,0, 0,0,0,0], "snare": [0,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0], "hihat-closed": [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1]}
+            if dstyle == "trap"
+            else {"kick": [1,0,0,0, 0,0,1,0, 1,0,1,0, 0,0,0,0], "snare": [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0], "hihat-closed": [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0]}
+        )
+        title = str(bp.get("name") or f"Neon AI Track ({key})")[:48]
         lead_id = str(bp.get("lead_inst", "acoustic_grand_piano"))
         pad_id = str(bp.get("pad_inst", "string_ensemble_1"))
         bass_id = str(bp.get("bass_inst", "electric_bass_finger"))
@@ -491,13 +489,13 @@ def compose_workshop_project(prompt: str) -> tuple[dict[str, Any], str]:
             "bars": 2,
             "tracks": [
                 _make_track("AI Drum Kit", kit_id, "#f97316", 0.88, 0, drum_pattern=drums),
-                _make_track("AI Lead", lead_id, "#a98bff", 0.85, -0.12, notes=_gen_progression_notes(semi, chords, 4, "arp"), fx_patch={"reverb": 0.35, "delay": 0.18}),
+                _make_track("AI Lead", lead_id, "#a98bff", 0.85, -0.12, notes=_gen_progression_notes(semi, chords, 4, rhythm), fx_patch={"reverb": 0.35, "delay": 0.18}),
                 _make_track("AI Harmony Pad", pad_id, "#60d4ac", 0.72, 0.15, notes=_gen_progression_notes(semi, chords, 4, "pad"), fx_patch={"reverb": 0.5}),
-                _make_track("AI Bass", bass_id, "#f6c453", 0.9, 0, notes=_gen_bass_notes(semi, chords, "straight")),
+                _make_track("AI Bass", bass_id, "#f6c453", 0.9, 0, notes=_gen_bass_notes(semi, chords, "trap" if dstyle == "trap" else "straight")),
             ],
             "masterFx": DEFAULT_MASTER_FX,
         }
-        return project, f"Gemma 3 4B composed **{title}** at **{bpm} BPM** ({lead_id} + {pad_id} + {bass_id} + {kit_id})!"
+        return project, f"**{cloud_provider}** composed **{title}** at **{bpm} BPM** ({lead_id} + {pad_id} + {bass_id} + {kit_id})!"
 
     # 7. Fallback: Funk / Pop Rock / OPM Acoustic
     is_funk = any(k in p for k in ("funk", "groove", "disco", "bruno"))
