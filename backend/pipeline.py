@@ -11,6 +11,14 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from models import ExportRequest, JobModel, JobResponse, StemInfo
+from analyzer import analyze_job_harmony_sync, load_cached_analysis
+from lyrics import (
+    LYRICS_SCHEMA_VERSION,
+    clean_track_query,
+    fetch_and_sync_lyrics,
+    load_cached_lyrics,
+    save_cached_lyrics,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 STORAGE_DIR = BASE_DIR / "storage"
@@ -409,7 +417,99 @@ class JobManager:
     def __init__(self) -> None:
         self._jobs: dict[str, JobResponse] = {}
         self._gpu_lock = asyncio.Lock()
+        self._analysis_locks: dict[str, asyncio.Lock] = {}
+        self._lyrics_locks: dict[str, asyncio.Lock] = {}
         self._load_existing_jobs()
+
+    def _get_analysis_lock(self, job_id: str) -> asyncio.Lock:
+        lock = self._analysis_locks.get(job_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._analysis_locks[job_id] = lock
+        return lock
+
+    def _get_lyrics_lock(self, job_id: str) -> asyncio.Lock:
+        lock = self._lyrics_locks.get(job_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._lyrics_locks[job_id] = lock
+        return lock
+
+    async def ensure_analysis(self, job_id: str, refresh: bool = False) -> dict:
+        """Compute or return cached CQT+Viterbi harmony analysis (deduplicated per job)."""
+        job = self.get_job(job_id)
+        if not job:
+            raise ValueError("Job not found.")
+        job_dir = self._job_dir(job_id)
+        stems_dir = job_dir / "stems"
+        async with self._get_analysis_lock(job_id):
+            if not refresh:
+                cached = load_cached_analysis(job_dir)
+                if cached is not None and cached.get("mode") == "cqt_viterbi":
+                    return cached
+            return await asyncio.to_thread(
+                analyze_job_harmony_sync, job_dir, stems_dir, float(job.duration or 0.0)
+            )
+
+    async def ensure_lyrics(
+        self,
+        job_id: str,
+        query: Optional[str] = None,
+        refresh: bool = False,
+    ) -> dict:
+        """Compute or return cached v3 RTX-neural vocal-synced lyrics (deduplicated per job)."""
+        job = self.get_job(job_id)
+        if not job:
+            raise ValueError("Job not found.")
+        job_dir = self._job_dir(job_id)
+        async with self._get_lyrics_lock(job_id):
+            if not refresh and not query:
+                cached = load_cached_lyrics(job_dir)
+                if (
+                    cached is not None
+                    and cached.get("version") == LYRICS_SCHEMA_VERSION
+                    and (cached.get("lines") or cached.get("source") == "custom")
+                ):
+                    return cached
+            search_q = (query or "").strip() or clean_track_query(job.filename)
+            data = await asyncio.to_thread(
+                fetch_and_sync_lyrics,
+                search_q,
+                job_dir,
+                float(job.duration or 180.0),
+            )
+            if job_dir.exists():
+                save_cached_lyrics(job_dir, data)
+            return data
+
+    async def prewarm_existing_jobs(self) -> None:
+        """Quietly pre-process missing v3 lyrics & CQT chords for already-completed songs in background."""
+        await asyncio.sleep(2.0)
+        for job in self.list_jobs():
+            if job.status != "done":
+                continue
+            job_dir = self._job_dir(job.job_id)
+            if not (job_dir / "stems").exists():
+                continue
+            # Yield immediately whenever a user stem-separation job holds the GPU
+            while self._gpu_lock.locked():
+                await asyncio.sleep(2.0)
+            try:
+                cached_an = load_cached_analysis(job_dir)
+                if cached_an is None or cached_an.get("mode") != "cqt_viterbi":
+                    await self.ensure_analysis(job.job_id)
+            except Exception:
+                pass
+            while self._gpu_lock.locked():
+                await asyncio.sleep(2.0)
+            try:
+                cached_ly = load_cached_lyrics(job_dir)
+                if cached_ly is None or cached_ly.get("version") != LYRICS_SCHEMA_VERSION:
+                    async with self._gpu_lock:
+                        await self.ensure_lyrics(job.job_id)
+            except Exception:
+                pass
+            await asyncio.sleep(0.5)
 
     def _job_dir(self, job_id: str) -> Path:
         return STORAGE_DIR / job_id
@@ -559,6 +659,26 @@ class JobManager:
                 wav_path.unlink(missing_ok=True)
 
             job.stems = stem_infos
+            self._save_job(job)
+
+            # Auto pre-process Key/Chords (CQT+Viterbi) & Vocal-Synced Lyrics (RTX Neural 20ms)
+            # in parallel right before marking Completed so switching to Lyrics/Chords is instant!
+            update(progress=97, stage="Analyzing Key, Chords & Syncing Lyrics to Vocals (AI)...")
+
+            async def _safe_analysis() -> None:
+                try:
+                    await self.ensure_analysis(job_id)
+                except Exception:
+                    pass
+
+            async def _safe_lyrics() -> None:
+                try:
+                    async with self._gpu_lock:
+                        await self.ensure_lyrics(job_id)
+                except Exception:
+                    pass
+
+            await asyncio.gather(_safe_analysis(), _safe_lyrics())
             update(status="done", progress=100, stage="Completed")
         except Exception as exc:
             job.error = str(exc)
