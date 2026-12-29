@@ -40,6 +40,7 @@ export type LyricsPayload = {
   query?: string
   source?: string
   vocal_synced?: boolean
+  mms_refined?: boolean
   sync_confidence?: number
   offset_sec?: number
   track_name?: string
@@ -490,8 +491,9 @@ export function StudioVisualizerModal({
 
       if (timeElRef.current) timeElRef.current.textContent = timecode(t)
 
-      // Update React chord/lyric state at ~10 Hz (smooth, zero wasted re-renders)
-      if (now - lastUiSyncRef.current > 100) {
+      // Update React chord/lyric state at 30 Hz (33ms) on Lyrics tab for instant fast-singing karaoke, 10 Hz elsewhere
+      const syncIntervalMs = tab === 'lyrics' ? 33 : 100
+      if (now - lastUiSyncRef.current > syncIntervalMs) {
         lastUiSyncRef.current = now
         setLiveTime(t)
       }
@@ -996,9 +998,9 @@ export function StudioVisualizerModal({
                 <div className="sync-status-pills">
                   {lyrics?.vocal_synced ? (
                     <span className="sync-badge good">
-                      ✨ Vocal-Stem Locked
+                      {lyrics.mms_refined ? '⚡ RTX Neural Phoneme-Locked (20ms)' : '✨ Vocal-Stem Locked'}
                       {typeof lyrics.sync_confidence === 'number'
-                        ? ` (${Math.round(lyrics.sync_confidence * 100)}% voice-anchored)`
+                        ? ` · ${Math.round(lyrics.sync_confidence * 100)}% voice-anchored`
                         : ''}
                     </span>
                   ) : (

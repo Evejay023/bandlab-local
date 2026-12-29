@@ -34,14 +34,20 @@ from typing import Any
 import numpy as np
 import requests
 
+from vocal_aligner import (
+    full_song_mms_fa_align,
+    refine_lines_with_mms_fa_gpu,
+    transcribe_vocal_chunks_groq,
+)
+
 LRC_LINE_RE = re.compile(r"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)")
 VTT_TIME_RE = re.compile(
     r"(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})"
 )
 WORD_NORM_RE = re.compile(r"[^a-z0-9']")
 
-# Bump version whenever alignment schema/quality upgrades so old unaligned caches auto-upgrade
-LYRICS_SCHEMA_VERSION = 2
+# v3: Silence-aware chunked Whisper Large V3 + Live-Skip Pruning + RTX 4050 MMS_FA 20ms Phoneme Alignment
+LYRICS_SCHEMA_VERSION = 3
 
 
 def clean_track_query(filename: str) -> str:
@@ -694,12 +700,30 @@ def align_lines_to_whisper_words(
     if not anchored_indices:
         return ref_lines, 0.0, 0.0
 
-    # Piecewise-linear interpolation for any unanchored lines (e.g. loud orchestra chorus)
+    # Detect live-skipped studio lines: if K unanchored studio lines sit inside a gap
+    # between two anchored lines that is physically too short (< K * 1.25s) to sing them,
+    # prune those unsung studio lines so timing stays 100% faithful to the live performance!
+    pruned_indices: set[int] = set()
+    for idx_pos in range(len(anchored_indices) - 1):
+        prev_a = anchored_indices[idx_pos]
+        next_a = anchored_indices[idx_pos + 1]
+        k_gap = next_a - prev_a - 1
+        if k_gap >= 1:
+            t_prev_end = float(anchor_end[prev_a] or anchor_start[prev_a] or 0.0)
+            t_next_st = float(anchor_start[next_a] or 0.0)
+            avail_gap = t_next_st - t_prev_end
+            if avail_gap < k_gap * 1.25:
+                for drop_li in range(prev_a + 1, next_a):
+                    pruned_indices.add(drop_li)
+
+    # Piecewise-linear interpolation for any remaining unanchored lines
     orig_times = [float(ln.get("time") or 0.0) for ln in ref_lines]
     final_start = [0.0] * n_lines
     final_end = [0.0] * n_lines
 
     for li in range(n_lines):
+        if li in pruned_indices:
+            continue
         if anchor_start[li] is not None and anchor_end[li] is not None:
             final_start[li] = float(anchor_start[li])
             final_end[li] = float(anchor_end[li])
@@ -738,13 +762,14 @@ def align_lines_to_whisper_words(
         final_start[li] = round(max(0.0, st), 2)
         final_end[li] = round(max(st + 0.8, st + 4.4), 2)
 
-    # Smooth end times & build word-level karaoke timings for every line
+    # Smooth end times & build word-level karaoke timings for every kept line
+    kept_indices = [li for li in range(n_lines) if li not in pruned_indices]
     aligned_lines: list[dict[str, Any]] = []
-    for li in range(n_lines):
+    for pos, li in enumerate(kept_indices):
         st = final_start[li]
-        nxt_st = final_start[li + 1] if li + 1 < n_lines else min(duration or (st + 5.0), st + 5.5)
+        nxt_st = final_start[kept_indices[pos + 1]] if pos + 1 < len(kept_indices) else min(duration or (st + 5.0), st + 5.5)
         en = final_end[li]
-        if li + 1 < n_lines and en > nxt_st:
+        if pos + 1 < len(kept_indices) and en > nxt_st:
             en = max(st + 0.35, nxt_st - 0.04)
         en = round(max(st + 0.35, en), 2)
 
@@ -799,7 +824,7 @@ def align_lines_to_whisper_words(
             "anchored": li in line_matches and anchor_start[li] is not None,
         })
 
-    anchored_ratio = len(anchored_indices) / max(1, n_lines)
+    anchored_ratio = len(anchored_indices) / max(1, len(kept_indices))
     w_span = max(1.0, whisper_words[-1]["end"] - whisper_words[0]["start"])
     matched_span = (
         float(anchor_end[anchored_indices[-1]] or 0.0) - float(anchor_start[anchored_indices[0]] or 0.0)
@@ -905,12 +930,12 @@ def fetch_and_sync_lyrics(
         if not ref_hit:
             ref_hit = _fetch_ai_lyrics_sync(clean_track_query(q), duration)
 
-    # Step 2: Vocal-Stem Word-Level Transcription (Groq Whisper Large V3, cached)
+    # Step 2 (Stage A): Silence-Aware Chunked Vocal-Stem Transcription (Groq Whisper Large V3, cached)
     whisper_words: list[dict[str, Any]] = []
     if job_dir and job_dir.exists():
-        whisper_words = transcribe_vocal_stems_sync(job_dir, duration=duration, force=force_transcribe)
+        whisper_words = transcribe_vocal_chunks_groq(job_dir, duration=duration, force=force_transcribe)
 
-    # Step 3: Forced Alignment (Reference Lyrics <-> Actual Vocal Stem Words)
+    # Step 3: Forced Alignment (Stage A macro alignment + Stage B RTX 4050 MMS_FA 20ms phoneme refinement)
     if whisper_words:
         if ref_hit and ref_hit.get("lines"):
             aligned, anchor_ratio, coverage = align_lines_to_whisper_words(
@@ -919,17 +944,22 @@ def fetch_and_sync_lyrics(
                 orig_synced=bool(ref_hit.get("synced")),
                 duration=duration,
             )
-            # Use aligned reference lyrics if it matches the actual recording cleanly
-            # (Always honor user's custom pasted lyrics if >= 20% anchored)
             min_ratio = 0.18 if ref_hit.get("source") == "custom" else 0.30
             min_cov = 0.25 if ref_hit.get("source") == "custom" else 0.42
             if anchor_ratio >= min_ratio and coverage >= min_cov:
+                mms_ok = False
+                if job_dir and job_dir.exists():
+                    aligned, mms_ok = refine_lines_with_mms_fa_gpu(job_dir, aligned)
+                src_label = (
+                    f"neural_mms_fa + {ref_hit['source']}" if mms_ok else f"vocal_aligned ({ref_hit['source']})"
+                )
                 return {
                     "version": LYRICS_SCHEMA_VERSION,
                     "query": q,
-                    "source": f"vocal_aligned ({ref_hit['source']})",
+                    "source": src_label,
                     "vocal_synced": True,
-                    "sync_confidence": round(anchor_ratio, 2),
+                    "mms_refined": mms_ok,
+                    "sync_confidence": round(min(1.0, anchor_ratio), 2),
                     "offset_sec": 0.0,
                     "track_name": ref_hit.get("track_name") or q,
                     "artist_name": ref_hit.get("artist_name") or "",
@@ -939,26 +969,47 @@ def fetch_and_sync_lyrics(
                 }
 
         # Reference lyrics didn't match this recording (e.g. live medley / rare Filipino worship / cover)
-        # -> Emit exact Whisper vocal-stem lines + word-level karaoke directly!
+        # -> Emit exact chunked Whisper vocal-stem lines + refine with RTX 4050 MMS_FA!
         w_lines = _build_lines_from_whisper_words(whisper_words)
         if w_lines:
+            mms_ok = False
+            if job_dir and job_dir.exists():
+                w_lines, mms_ok = refine_lines_with_mms_fa_gpu(job_dir, w_lines)
             return {
                 "version": LYRICS_SCHEMA_VERSION,
                 "query": q,
-                "source": "whisper_vocals",
+                "source": "neural_mms_fa (voice)" if mms_ok else "whisper_vocals",
                 "vocal_synced": True,
-                "sync_confidence": 0.95,
+                "mms_refined": mms_ok,
+                "sync_confidence": 0.96,
                 "offset_sec": 0.0,
                 "track_name": q,
-                "artist_name": "Direct Vocal Stem Sync",
+                "artist_name": "Direct Vocal Stem Neural Sync",
                 "synced": True,
                 "lines": w_lines,
                 "raw": _lines_to_lrc(w_lines),
             }
 
-    # Step 4: Offline fallback (no Groq key or transcription failed) -> Vocal RMS offset align
+    # Step 4: Offline GPU Fallback (no Groq key/internet) -> Local RTX 4050 MMS_FA global alignment -> VAD RMS
     if ref_hit and ref_hit.get("lines"):
         lines = ref_hit["lines"]
+        if job_dir and job_dir.exists():
+            mms_lines, mms_ok = full_song_mms_fa_align(job_dir, lines)
+            if mms_ok:
+                return {
+                    "version": LYRICS_SCHEMA_VERSION,
+                    "query": q,
+                    "source": f"neural_mms_fa_offline ({ref_hit['source']})",
+                    "vocal_synced": True,
+                    "mms_refined": True,
+                    "sync_confidence": 0.9,
+                    "offset_sec": 0.0,
+                    "track_name": ref_hit.get("track_name") or q,
+                    "artist_name": ref_hit.get("artist_name") or "",
+                    "synced": True,
+                    "lines": mms_lines,
+                    "raw": _lines_to_lrc(mms_lines),
+                }
         shift_sec = 0.0
         if job_dir and job_dir.exists() and ref_hit.get("synced"):
             lines, shift_sec = _align_lines_with_vocal_rms_fallback(lines, job_dir, duration)
@@ -967,6 +1018,7 @@ def fetch_and_sync_lyrics(
             "query": q,
             "source": f"{ref_hit['source']} (vad {shift_sec:+.1f}s)" if abs(shift_sec) >= 0.25 else ref_hit["source"],
             "vocal_synced": abs(shift_sec) >= 0.25,
+            "mms_refined": False,
             "sync_confidence": 0.6,
             "offset_sec": 0.0,
             "track_name": ref_hit.get("track_name") or q,
