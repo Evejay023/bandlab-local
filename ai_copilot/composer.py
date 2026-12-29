@@ -200,27 +200,74 @@ def _gen_bass_notes(root_semi: int, chords: list[tuple[int, str]], groove: str =
     return notes
 
 
+def _sanitize_cloud_notes(raw_notes: Any, max_steps: int) -> list[dict[str, Any]]:
+    """Safely convert cloud-generated [[note, step, dur], ...] into valid WorkshopTrack notes."""
+    out: list[dict[str, Any]] = []
+    if not isinstance(raw_notes, list):
+        return out
+    note_re = re.compile(r"^([A-G])(#|b)?([1-7])$")
+    flat_map = {"DB": "C#", "EB": "D#", "GB": "F#", "AB": "G#", "BB": "A#"}
+    for idx, item in enumerate(raw_notes[:96]):
+        try:
+            if isinstance(item, list) and len(item) >= 2:
+                n_raw, st_raw = str(item[0]).strip().upper(), int(item[1])
+                dur_raw = int(item[2]) if len(item) >= 3 else 2
+            elif isinstance(item, dict):
+                n_raw = str(item.get("note", "")).strip().upper()
+                st_raw = int(item.get("step", 0))
+                dur_raw = int(item.get("dur", item.get("durationSteps", 2)))
+            else:
+                continue
+            m = note_re.match(n_raw)
+            if not m:
+                continue
+            letter, acc, octv = m.group(1), m.group(2) or "", m.group(3)
+            pitch = f"{letter}{acc}"
+            if pitch in flat_map:
+                pitch = flat_map[pitch]
+            if pitch in ("E#", "B#"):
+                pitch = "F" if pitch == "E#" else "C"
+            step = max(0, min(max_steps - 1, st_raw))
+            dur = max(1, min(16, dur_raw))
+            out.append({
+                "id": f"ai-m-{idx}-{step}",
+                "note": f"{pitch}{octv}",
+                "step": step,
+                "durationSteps": dur,
+                "velocity": 0.88,
+            })
+        except Exception:
+            continue
+    return out
+
+
 def _ask_cloud_blueprint(prompt: str) -> tuple[dict[str, Any] | None, str]:
-    """Ask any configured Free Cloud AI provider (Gemini / Groq / OpenRouter / Mistral / Cerebras) for a custom beat blueprint."""
+    """Ask any configured Free Cloud AI provider (Groq / Gemini / OpenRouter / NVIDIA / Mistral) for a custom melody + beat JSON."""
     if get_provider_status()["ready_count"] == 0:
         return None, ""
     sys_msg = (
-        "You are a pro DAW music producer for BandLab Local Production Workshop. "
-        "Output ONLY valid compact JSON with NO markdown fences:\n"
-        '{"name":"short title","bpm":110,"key":"C","scale":"minor|major|horror|dark|cinematic|trap|lofi|worship|funk|rock|arcade|western",'
-        '"rhythm":"arp|stabs|pad|worship|horror_pulse","drum_style":"trap|boombap|rock|worship|lofi|horror|arcade|funk",'
-        '"lead_inst":"valid_id","pad_inst":"valid_id","bass_inst":"valid_id","drum_kit":"drum_tr808|drum_acoustic|drum_linndrum|drum_cr78"}\n'
-        "Valid lead/pad IDs: acoustic_grand_piano, electric_piano_1, church_organ, harpsichord, clavinet, string_ensemble_1, "
+        "You are a master DAW composer for BandLab Local Production Workshop. "
+        "Output ONLY valid compact JSON (no markdown fences, no explanation):\n"
+        '{"name":"short title","bpm":110,"bars":4,"key":"C","scale":"major|minor|horror|dark|cinematic|trap|lofi|worship|funk|rock",'
+        '"reverb":0.35,"delay":0.15,"drum_style":"pop|trap|boombap|rock|worship|lofi|horror|arcade|funk|none",'
+        '"lead_inst":"valid_id","pad_inst":"valid_id","bass_inst":"valid_id","drum_kit":"drum_tr808|drum_acoustic|drum_linndrum|drum_cr78",'
+        '"melody":[["G4",0,2],["G4",2,2],["A4",4,4],["G4",8,4],["C5",12,4],["B4",16,6]]}\n'
+        "CRITICAL RULES:\n"
+        "- If the user asks for a recognizable song/melody (e.g. Happy Birthday, Twinkle Twinkle, Jingle Bells, Canon in D, Fur Elise, etc.), "
+        "you MUST write its REAL, ACCURATE melody notes in `melody` using 16th-note steps (0 to bars*16-1, note format like C4, F#4, G5, sharps only, no flats).\n"
+        "- If the user asks for a mood/genre (e.g. emotional instrumental, anime battle, reggae), compose a real expressive 16-to-32-note melody matching that vibe!\n"
+        "- If the user asks for reverb/echo, set reverb to 0.65-0.85.\n"
+        "- Valid lead/pad IDs: acoustic_grand_piano, electric_piano_1, church_organ, harpsichord, clavinet, string_ensemble_1, "
         "violin, cello, choir_aahs, brass_section, lead_1_square, lead_2_sawtooth, pad_2_warm, overdriven_guitar, distortion_guitar, "
         "acoustic_guitar_steel, acoustic_guitar_nylon, electric_guitar_clean, flute.\n"
-        "Valid bass IDs: synth_bass_2, synth_bass_1, electric_bass_finger, slap_bass_1, acoustic_bass, tuba."
+        "- Valid bass IDs: synth_bass_2, synth_bass_1, electric_bass_finger, slap_bass_1, acoustic_bass, tuba."
     )
     try:
         txt, provider_name = chat_with_free_providers(
             sys_msg,
-            [{"role": "user", "content": f"Design a music production blueprint for: {prompt}"}],
-            max_tokens=220,
-            temperature=0.45,
+            [{"role": "user", "content": f"Compose real melody + full arrangement JSON for: {prompt}"}],
+            max_tokens=700,
+            temperature=0.35,
         )
         m = re.search(r"\{[\s\S]*\}", txt)
         if m:
@@ -458,26 +505,40 @@ def compose_workshop_project(prompt: str) -> tuple[dict[str, Any], str]:
         }
         return project, f"Composed **{style_name}** at **{bpm} BPM**!"
 
-    # 6. CUSTOM CREATIVE REQUEST -> Ask Free Cloud AI (Gemini / Groq / OpenRouter / Mistral / Cerebras) for dynamic blueprint!
+    # 6. CUSTOM CREATIVE REQUEST -> Ask Free Cloud AI (Groq / Gemini / OpenRouter / NVIDIA / Mistral) for REAL MELODY + arrangement!
     bp, cloud_provider = _ask_cloud_blueprint(prompt)
     if bp:
-        key, bpm = _extract_key_and_bpm(prompt, str(bp.get("key", "D")).upper() if str(bp.get("key", "")).upper() in NOTE_TO_SEMI else "D", int(bp.get("bpm", 105)))
+        key, bpm = _extract_key_and_bpm(prompt, str(bp.get("key", "C")).upper() if str(bp.get("key", "")).upper() in NOTE_TO_SEMI else "C", int(bp.get("bpm", 108)))
         bpm = max(55, min(190, bpm))
+        bars = 4 if int(bp.get("bars", 4)) >= 3 else 2
+        max_steps = bars * 16
         semi = NOTE_TO_SEMI[key]
-        scale = str(bp.get("scale", "minor")).lower()
-        rhythm = str(bp.get("rhythm", "arp")).lower()
-        if rhythm not in ("arp", "stabs", "pad", "worship", "horror_pulse"):
-            rhythm = "arp"
+        scale = str(bp.get("scale", "major")).lower()
+        rev = max(0.0, min(0.95, float(bp.get("reverb", 0.35))))
+        if any(w in p for w in ("reverb", "reveb", "echo", "hall", "ambient")):
+            rev = max(rev, 0.72)
+        dly = max(0.0, min(0.75, float(bp.get("delay", 0.16))))
+
         chords = (
             [(0, "tritone"), (1, "dim"), (6, "cluster"), (0, "dim")] if scale in ("horror", "dark")
-            else ([(0, "min"), (8, "maj"), (3, "maj"), (10, "maj")] if scale in ("minor", "cinematic", "trap", "western") else [(0, "maj"), (7, "maj"), (9, "min"), (5, "maj")])
+            else ([(0, "min"), (8, "maj"), (3, "maj"), (10, "maj")] if scale in ("minor", "cinematic", "trap", "western") else [(0, "maj"), (7, "maj"), (5, "maj"), (0, "maj")])
         )
-        dstyle = str(bp.get("drum_style", "rock")).lower()
+        dstyle = str(bp.get("drum_style", "pop")).lower()
         drums = (
-            {"kick": [1,0,0,0, 0,0,0,1, 0,0,1,0, 0,0,0,0], "snare": [0,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0], "hihat-closed": [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1]}
+            EMPTY_DRUMS if dstyle == "none"
+            else {"kick": [1,0,0,0, 0,0,0,1, 0,0,1,0, 0,0,0,0], "snare": [0,0,0,0, 0,0,0,0, 1,0,0,0, 0,0,0,0], "hihat-closed": [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1]}
             if dstyle == "trap"
-            else {"kick": [1,0,0,0, 0,0,1,0, 1,0,1,0, 0,0,0,0], "snare": [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0], "hihat-closed": [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0]}
+            else {"kick": [1,0,0,0, 0,0,1,0, 1,0,0,0, 0,0,0,0], "snare": [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0], "hihat-closed": [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0]}
         )
+        melody_notes = _sanitize_cloud_notes(bp.get("melody"), max_steps)
+        if not melody_notes:
+            melody_notes = _gen_progression_notes(semi, chords, 4, "arp")
+        pad_notes = _gen_progression_notes(semi, chords, 3, "pad")
+        bass_notes = _gen_bass_notes(semi, chords, "trap" if dstyle == "trap" else "straight")
+        if bars == 4:
+            pad_notes = pad_notes + [{**n, "id": n["id"] + "-b2", "step": n["step"] + 32} for n in pad_notes if n["step"] + 32 < max_steps]
+            bass_notes = bass_notes + [{**n, "id": n["id"] + "-b2", "step": n["step"] + 32} for n in bass_notes if n["step"] + 32 < max_steps]
+
         title = str(bp.get("name") or f"Neon AI Track ({key})")[:48]
         lead_id = str(bp.get("lead_inst", "acoustic_grand_piano"))
         pad_id = str(bp.get("pad_inst", "string_ensemble_1"))
@@ -486,16 +547,16 @@ def compose_workshop_project(prompt: str) -> tuple[dict[str, Any], str]:
         project = {
             "name": title,
             "bpm": bpm,
-            "bars": 2,
+            "bars": bars,
             "tracks": [
-                _make_track("AI Drum Kit", kit_id, "#f97316", 0.88, 0, drum_pattern=drums),
-                _make_track("AI Lead", lead_id, "#a98bff", 0.85, -0.12, notes=_gen_progression_notes(semi, chords, 4, rhythm), fx_patch={"reverb": 0.35, "delay": 0.18}),
-                _make_track("AI Harmony Pad", pad_id, "#60d4ac", 0.72, 0.15, notes=_gen_progression_notes(semi, chords, 4, "pad"), fx_patch={"reverb": 0.5}),
-                _make_track("AI Bass", bass_id, "#f6c453", 0.9, 0, notes=_gen_bass_notes(semi, chords, "trap" if dstyle == "trap" else "straight")),
+                _make_track("AI Drum Kit", kit_id, "#f97316", 0.84, 0, drum_pattern=drums, fx_patch={"reverb": min(0.5, rev * 0.6)}),
+                _make_track("AI Melody Lead", lead_id, "#a98bff", 0.94, -0.08, notes=melody_notes, fx_patch={"reverb": rev, "delay": dly}),
+                _make_track("AI Harmony Pad", pad_id, "#60d4ac", 0.62, 0.14, notes=pad_notes, fx_patch={"reverb": min(0.9, rev + 0.12)}),
+                _make_track("AI Bass", bass_id, "#f6c453", 0.86, 0, notes=bass_notes, fx_patch={"reverb": 0.08}),
             ],
             "masterFx": DEFAULT_MASTER_FX,
         }
-        return project, f"**{cloud_provider}** composed **{title}** at **{bpm} BPM** ({lead_id} + {pad_id} + {bass_id} + {kit_id})!"
+        return project, f"**{cloud_provider}** composed **{title}** at **{bpm} BPM** ({len(melody_notes)} melody notes · Reverb {int(rev*100)}% · {lead_id} + {pad_id} + {bass_id})!"
 
     # 7. Fallback: Funk / Pop Rock / OPM Acoustic
     is_funk = any(k in p for k in ("funk", "groove", "disco", "bruno"))
