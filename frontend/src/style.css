@@ -343,6 +343,72 @@ footer select{margin-left:5px;border:1px solid #343842;border-radius:5px;padding
 @media (max-width: 1080px){
   .studio-body.mixer-right{grid-template-columns:minmax(0,1fr);overflow-y:auto}
 }
+
+/* Drum Visualizer Button (Beside Preview Pill) & Interactive Modal */
+.timeline-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.drum-viz-btn{
+  display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;
+  border:1px solid var(--accent-border);background:var(--accent-soft);color:var(--accent-text);
+  font-size:11.5px;font-weight:700;transition:background .15s,border-color .15s,transform .12s;
+}
+.drum-viz-btn:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 26%,#1a1d26);transform:translateY(-1px)}
+
+.drum-viz-modal{
+  width:min(1060px,96vw);max-width:1060px;max-height:92vh;padding:16px 18px;
+  display:flex;flex-direction:column;gap:12px;overflow:hidden;
+  background:#13161e;border:1px solid #303647;
+}
+.drum-viz-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid #262b38}
+.drum-viz-title{display:flex;align-items:center;gap:10px;min-width:0}
+.drum-viz-icon{width:34px;height:34px;border-radius:10px;background:var(--accent-soft);border:1px solid var(--accent-border);color:var(--accent-text);display:grid;place-items:center;flex:none}
+.drum-viz-title strong{display:block;font-size:15px;color:#f1f3fa}
+.drum-viz-title small{display:block;font-size:11px;color:#9299ab;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:360px}
+.drum-viz-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.bpm-pill{
+  display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;
+  background:#1a1e2a;border:1px solid #32394d;color:var(--accent-text);font-size:11px;
+}
+.bpm-pill strong{font-size:14px;color:#fff;font-family:Consolas,monospace}
+.bpm-pill span{font-size:9.5px;font-weight:700;letter-spacing:.8px;color:#9da5b8}
+.bpm-pill em{font-style:normal;font-size:10px;color:#868ea3}
+.beat-dots{display:inline-flex;gap:4px;margin-left:4px;align-items:center}
+.beat-dots span{width:6px;height:6px;border-radius:50%;background:var(--accent);opacity:.22;transition:transform 60ms,opacity 60ms}
+.drum-time-pill{font:11.5px Consolas,monospace;padding:5px 8px;border-radius:7px;background:#181c26;border:1px solid #2c3140;color:#cfd5e4}
+.sm-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:8px;font-size:11.5px;font-weight:650}
+.btn-accent{background:var(--accent);color:var(--accent-ink);border:1px solid var(--accent)}
+.btn-ghost{background:#1b1f2a;color:#cfd4e2;border:1px solid #313747}
+.btn-ghost:hover{border-color:var(--accent-border);color:var(--accent-text)}
+.btn-ghost.active-solo{border-color:#f97316;background:#362214;color:#fdba74}
+.speed-pills{display:inline-flex;border:1px solid #2e3444;border-radius:8px;overflow:hidden;background:#161922}
+.speed-pills button{padding:5px 7px;font-size:10.5px;font-weight:700;color:#9aa1b3;border:0;background:transparent}
+.speed-pills button.active{background:var(--accent-soft);color:var(--accent-text)}
+
+.drum-viz-body{display:grid;grid-template-columns:minmax(310px,430px) minmax(0,1fr);gap:12px;flex:1;min-height:310px;overflow:hidden}
+.drum-kit-stage,.drum-highway-stage{
+  background:#0f1218;border:1px solid #262b38;border-radius:12px;padding:10px 12px;
+  display:flex;flex-direction:column;min-height:0;overflow:hidden;
+}
+.stage-label{font-size:9.5px;font-weight:800;letter-spacing:1.3px;color:var(--accent);margin-bottom:6px;flex:none}
+.drum-kit-svg{width:100%;height:100%;max-height:330px;display:block;margin:auto}
+.drum-highway-wrap{flex:1;min-height:260px;position:relative;border-radius:8px;overflow:hidden;background:#0c0e14;border:1px solid #202533}
+.drum-highway-wrap canvas{width:100%;height:100%;display:block}
+
+.drum-meters-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;flex:none}
+.drum-meter-card{
+  background:#161a24;border:1px solid #282e3d;border-radius:9px;padding:7px 9px;
+  transition:border-color 80ms,background 80ms;
+}
+.drum-meter-card.hit-hot{border-color:var(--drum-color);background:color-mix(in srgb,var(--drum-color) 14%,#161a24)}
+.drum-meter-top{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#d8dde9;margin-bottom:6px}
+.drum-meter-top i{width:7px;height:7px;border-radius:50%;flex:none}
+.drum-meter-track{height:5px;border-radius:99px;background:#232836;overflow:hidden}
+.drum-meter-fill{height:100%;width:0%;border-radius:99px;transition:width 45ms linear}
+
+@media (max-width: 860px){
+  .drum-viz-modal{overflow-y:auto}
+  .drum-viz-body{grid-template-columns:1fr;overflow:visible}
+  .drum-meters-strip{grid-template-columns:repeat(auto-fill,minmax(105px,1fr))}
+}
 @media (max-width: 960px){
   html,body,#root{height:auto;min-height:100%;overflow-y:auto;overflow-x:hidden}
   .app-shell{height:auto;min-height:100vh;width:100%;overflow:visible}

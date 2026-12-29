@@ -69,6 +69,8 @@ export class StemAudioEngine {
   }
 
   get isPlaying() { return this.playing }
+  getBuffer(name: StemName): AudioBuffer | undefined { return this.tracks.get(name)?.buffer }
+  getLoadedStemNames(): StemName[] { return Array.from(this.tracks.keys()) }
   get currentTime() {
     if (!this.playing) return this.position
     const elapsed = Math.max(0, this.ctx.currentTime - this.anchorTime) * this.playbackRate

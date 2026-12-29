@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { AudioWaveform } from 'lucide-react'
+import { AudioWaveform, Drum } from 'lucide-react'
 import { stemInfo, timecode } from '../api'
 import { allNames } from './StemMixer'
 import type { StemName } from '../audio/StemAudioEngine'
@@ -13,10 +13,10 @@ function previewPeaks(seed: number) {
   })
 }
 const previews = new Map(allNames.map((n, i) => [n, previewPeaks(i + 1)]))
-export function WaveformTimeline({ names, peaks, duration, position, start, end, looping, preview, onSeek, onRegion }: {
+export function WaveformTimeline({ names, peaks, duration, position, start, end, looping, preview, onSeek, onRegion, onOpenDrumViz }: {
   names: StemName[]; peaks: Map<StemName, Float32Array>; duration: number; position: number
   start: number; end: number; looping: boolean; preview: boolean
-  onSeek: (n: number) => void; onRegion: (a: number, b: number) => void
+  onSeek: (n: number) => void; onRegion: (a: number, b: number) => void; onOpenDrumViz: () => void
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const plot = useRef<HTMLDivElement>(null)
@@ -72,7 +72,12 @@ export function WaveformTimeline({ names, peaks, duration, position, start, end,
   }
   return <section className="panel timeline-panel">
     <div className="section-heading"><div><div className="eyebrow">02 / TIMELINE</div><h2>Waveform editor</h2></div>
-      <div className="timeline-tag"><AudioWaveform size={15}/>{preview ? 'Preview' : looping ? 'Loop active' : 'Multitrack'}</div>
+      <div className="timeline-actions">
+        <button className="drum-viz-btn" onClick={onOpenDrumViz} title="Open Live Drum Kit Visualizer & BPM Detector">
+          <Drum size={14} /> Drum Visualizer
+        </button>
+        <div className="timeline-tag"><AudioWaveform size={15}/>{preview ? 'Preview' : looping ? 'Loop active' : 'Multitrack'}</div>
+      </div>
     </div>
     <div className="wave-frame">
       <div className="wave-labels"><div className="label-spacer">STEMS</div>{names.map(n => <div className="wave-label" key={n}><i style={{ background: stemInfo[n].color }}/>{stemInfo[n].label}</div>)}</div>

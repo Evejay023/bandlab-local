@@ -41,6 +41,8 @@ import { TransportBar } from './components/TransportBar'
 import { CustomizePanel } from './components/CustomizePanel'
 import { ImportModelModal, type PendingImport } from './components/ImportModelModal'
 import { GuidedTourOverlay, HelpGuideModal, TOUR_STEPS } from './components/HelpGuideModal'
+import { DrumVisualizerModal } from './components/DrumVisualizerModal'
+import { analyzeDrums, buildDemoDrumAnalysis, type DrumAnalysis } from './audio/drumAnalyzer'
 import './style.css'
 
 const defaults = (names: StemName[]): StemControl[] => names.map(name => ({ name, muted: false, solo: false, volume: 1 }))
@@ -76,6 +78,8 @@ function App() {
     try { return localStorage.getItem('bandlab_sidebar_open') !== '0' } catch { return true }
   })
   const [customizeOpen, setCustomizeOpen] = useState(false)
+  const [drumVizOpen, setDrumVizOpen] = useState(false)
+  const [drumAnalysis, setDrumAnalysis] = useState<DrumAnalysis>(() => buildDemoDrumAnalysis())
   const [pendingImports, setPendingImports] = useState<PendingImport[]>([])
   const [selectedLibraryPaths, setSelectedLibraryPaths] = useState<string[]>([])
   const [submittingImport, setSubmittingImport] = useState(false)
@@ -479,6 +483,20 @@ function App() {
     '--accent-ink': activeTheme.ink,
   } as React.CSSProperties
 
+  useEffect(() => {
+    if (!drumVizOpen) return
+    if (ready && engine.current && duration > 0) {
+      setDrumAnalysis(analyzeDrums(name => engine.current?.getBuffer(name), duration))
+    } else {
+      setDrumAnalysis(buildDemoDrumAnalysis())
+    }
+  }, [drumVizOpen, ready, duration, job?.job_id])
+
+  const drumsSoloed = preset === 'Drums Only'
+  function toggleSoloDrums() {
+    applyPreset(drumsSoloed ? 'Full Mix' : 'Drums Only')
+  }
+
   return (
     <div
       className={'app-shell ' + (sidebarOpen ? 'sidebar-open ' : 'sidebar-collapsed ') + (prefs.density === 'compact' ? 'density-compact' : '')}
@@ -741,6 +759,7 @@ function App() {
                 preview={!ready}
                 onSeek={seek}
                 onRegion={changeRegion}
+                onOpenDrumViz={() => setDrumVizOpen(true)}
               />
             </div>
             <div data-tour="transport">
@@ -822,6 +841,21 @@ function App() {
           onClose={() => setCustomizeOpen(false)}
         />
       )}
+
+      <DrumVisualizerModal
+        open={drumVizOpen}
+        onClose={() => setDrumVizOpen(false)}
+        analysis={drumAnalysis}
+        trackName={job?.filename || ''}
+        ready={ready}
+        playing={playing}
+        playbackRate={rate}
+        drumsSoloed={drumsSoloed}
+        getTime={() => engine.current?.currentTime ?? position}
+        onTogglePlay={() => void togglePlay()}
+        onRateChange={r => { setRate(r); void engine.current?.setRate(r) }}
+        onToggleSoloDrums={toggleSoloDrums}
+      />
     </div>
   )
 }
