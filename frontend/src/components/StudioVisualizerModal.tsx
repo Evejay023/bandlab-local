@@ -1,0 +1,955 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Activity,
+  Drum,
+  Edit3,
+  Guitar,
+  LayoutGrid,
+  Mic2,
+  Music2,
+  Pause,
+  Piano,
+  Play,
+  RefreshCw,
+  Save,
+  Search,
+  X,
+} from 'lucide-react'
+import { DRUM_PIECES, type DrumAnalysis, type DrumPiece } from '../audio/drumAnalyzer'
+import {
+  NOTE_NAMES,
+  findChordAtTime,
+  getBassRoot,
+  getGuitarVoicing,
+  type ChordSegment,
+  type HarmonyAnalysis,
+  type InstrumentGroup,
+} from '../audio/harmonyAnalyzer'
+import { API_URL, timecode } from '../api'
+import type { Preset } from './StemMixer'
+
+export type VisualizerTab = 'all' | 'drums' | 'piano' | 'guitar' | 'lyrics'
+
+type LyricLine = { time: number; text: string }
+type LyricsPayload = {
+  query?: string
+  source?: string
+  track_name?: string
+  artist_name?: string
+  synced?: boolean
+  lines: LyricLine[]
+  raw?: string
+}
+
+type Props = {
+  open: boolean
+  initialTab?: VisualizerTab
+  onClose: () => void
+  jobId: string | null
+  trackName: string
+  drumAnalysis: DrumAnalysis
+  harmonyAnalysis: HarmonyAnalysis
+  ready: boolean
+  playing: boolean
+  playbackRate: number
+  activePreset: Preset | null
+  getTime: () => number
+  onSeek: (sec: number) => void
+  onTogglePlay: () => void
+  onRateChange: (r: number) => void
+  onApplyPreset: (p: Preset) => void
+}
+
+const PIECE_META = Object.fromEntries(DRUM_PIECES.map(p => [p.id, p])) as Record<DrumPiece, typeof DRUM_PIECES[number]>
+
+const KIT_LAYOUT: Array<{
+  id: DrumPiece
+  cx: number
+  cy: number
+  r: number
+  cymbal?: boolean
+  label: string
+}> = [
+  { id: 'crash', cx: 105, cy: 74, r: 50, cymbal: true, label: 'CRASH' },
+  { id: 'ride', cx: 365, cy: 84, r: 56, cymbal: true, label: 'RIDE' },
+  { id: 'hihat', cx: 68, cy: 186, r: 40, cymbal: true, label: 'HI-HAT' },
+  { id: 'kick', cx: 232, cy: 176, r: 58, label: 'KICK' },
+  { id: 'rack_tom', cx: 192, cy: 112, r: 36, label: 'RACK TOM' },
+  { id: 'snare', cx: 150, cy: 248, r: 44, label: 'SNARE' },
+  { id: 'floor_tom', cx: 332, cy: 236, r: 48, label: 'FLOOR TOM' },
+]
+
+const BAND_METERS: Array<{ id: InstrumentGroup; label: string; color: string }> = [
+  { id: 'vocals', label: 'Vocals', color: '#a98bff' },
+  { id: 'drums', label: 'Drums', color: '#f97316' },
+  { id: 'bass', label: 'Bass', color: '#2dd4bf' },
+  { id: 'guitar', label: 'Guitar', color: '#fb7185' },
+  { id: 'piano', label: 'Piano', color: '#60a5fa' },
+  { id: 'other', label: 'Synth / Other', color: '#c084fc' },
+]
+
+// 3 octaves C3..B5 (36 semitones)
+const WHITE_OFFSETS = [0, 2, 4, 5, 7, 9, 11]
+const BLACK_KEYS = [
+  { pc: 1, pos: 0.7 },
+  { pc: 3, pos: 1.7 },
+  { pc: 6, pos: 3.7 },
+  { pc: 8, pos: 4.7 },
+  { pc: 10, pos: 5.7 },
+]
+
+function PianoKeyboardSVG({ chord, compact }: { chord: ChordSegment | null; compact?: boolean }) {
+  const octaves = compact ? 2 : 3
+  const whiteCount = octaves * 7
+  const keyW = 28
+  const keyH = compact ? 96 : 126
+  const width = whiteCount * keyW
+  const activeSet = new Set(chord?.pitchClasses || [])
+  const rootPc = chord?.root ?? -1
+
+  return (
+    <svg viewBox={`0 0 ${width} ${keyH}`} className="viz-piano-svg" aria-label="Piano chord keyboard">
+      {Array.from({ length: octaves }).map((_, oct) =>
+        WHITE_OFFSETS.map((pc, wi) => {
+          const x = (oct * 7 + wi) * keyW
+          const isRoot = pc === rootPc
+          const isActive = activeSet.has(pc)
+          const fill = isRoot ? '#a98bff' : isActive ? '#38bdf8' : '#e9ecf4'
+          return (
+            <g key={`w-${oct}-${pc}`}>
+              <rect
+                x={x + 0.5}
+                y={0.5}
+                width={keyW - 1}
+                height={keyH - 1}
+                rx={3}
+                fill={fill}
+                stroke="#1c202b"
+                strokeWidth="1"
+              />
+              <text
+                x={x + keyW / 2}
+                y={keyH - 9}
+                textAnchor="middle"
+                fontSize="9.5"
+                fontWeight={isActive ? '800' : '600'}
+                fill={isActive ? '#101218' : '#5b6274'}
+              >
+                {NOTE_NAMES[pc]}
+              </text>
+            </g>
+          )
+        })
+      )}
+      {Array.from({ length: octaves }).map((_, oct) =>
+        BLACK_KEYS.map(({ pc, pos }) => {
+          const x = (oct * 7 + pos) * keyW
+          const isRoot = pc === rootPc
+          const isActive = activeSet.has(pc)
+          const fill = isRoot ? '#c4b5fd' : isActive ? '#7dd3fc' : '#1b1f2a'
+          return (
+            <g key={`b-${oct}-${pc}`}>
+              <rect
+                x={x}
+                y={0}
+                width={keyW * 0.62}
+                height={keyH * 0.6}
+                rx={3}
+                fill={fill}
+                stroke="#0c0e14"
+                strokeWidth="1"
+              />
+              {isActive && (
+                <text
+                  x={x + keyW * 0.31}
+                  y={keyH * 0.48}
+                  textAnchor="middle"
+                  fontSize="8"
+                  fontWeight="800"
+                  fill="#0f1219"
+                >
+                  {NOTE_NAMES[pc]}
+                </text>
+              )}
+            </g>
+          )
+        })
+      )}
+    </svg>
+  )
+}
+
+function GuitarFretboardSVG({ chord, compact }: { chord: ChordSegment | null; compact?: boolean }) {
+  const voicing = chord ? getGuitarVoicing(chord.root, chord.quality) : { frets: [-1, 3, 2, 0, 1, 0] as [number, number, number, number, number, number], baseFret: 1 }
+  const strings = ['E', 'A', 'D', 'G', 'B', 'e']
+  const baseFret = voicing.baseFret
+  const fretsToShow = 5
+  const padL = 34
+  const padT = 32
+  const strGap = compact ? 24 : 30
+  const fretGap = compact ? 28 : 34
+  const w = padL * 2 + strGap * 5
+  const h = padT + fretGap * fretsToShow + 24
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="viz-guitar-svg" aria-label="Guitar chord diagram">
+      {/* Fret position indicator */}
+      {baseFret > 1 && (
+        <text x={10} y={padT + fretGap * 0.65} fill="#c4b5fd" fontSize="11" fontWeight="800">
+          {baseFret}fr
+        </text>
+      )}
+      {/* Nut or top fret */}
+      <line
+        x1={padL}
+        y1={padT}
+        x2={padL + strGap * 5}
+        y2={padT}
+        stroke={baseFret === 1 ? '#e6e9f4' : '#3a4155'}
+        strokeWidth={baseFret === 1 ? 4 : 1.5}
+      />
+      {/* Fret wires */}
+      {Array.from({ length: fretsToShow }).map((_, i) => (
+        <line
+          key={`f-${i}`}
+          x1={padL}
+          y1={padT + (i + 1) * fretGap}
+          x2={padL + strGap * 5}
+          y2={padT + (i + 1) * fretGap}
+          stroke="#2f3648"
+          strokeWidth="1.4"
+        />
+      ))}
+      {/* Strings + labels + open/muted markers */}
+      {strings.map((name, s) => {
+        const x = padL + s * strGap
+        const f = voicing.frets[s]
+        return (
+          <g key={name + s}>
+            <line x1={x} y1={padT} x2={x} y2={padT + fretsToShow * fretGap} stroke="#525b72" strokeWidth={1.9 - s * 0.16} />
+            <text x={x} y={padT + fretsToShow * fretGap + 16} textAnchor="middle" fill="#8b93a8" fontSize="10" fontWeight="700">
+              {name}
+            </text>
+            {f === -1 && (
+              <text x={x} y={padT - 11} textAnchor="middle" fill="#fb7185" fontSize="12" fontWeight="800">×</text>
+            )}
+            {f === 0 && (
+              <circle cx={x} cy={padT - 15} r={5} fill="none" stroke="#6ee7b7" strokeWidth="1.8" />
+            )}
+          </g>
+        )
+      })}
+      {/* Barre indicator */}
+      {voicing.barre && (
+        <rect
+          x={padL - 7}
+          y={padT + (voicing.barre - baseFret + 0.5) * fretGap - 7}
+          width={strGap * 5 + 14}
+          height={14}
+          rx={7}
+          fill="#a98bff"
+          opacity="0.35"
+        />
+      )}
+      {/* Finger dots */}
+      {voicing.frets.map((f, s) => {
+        if (f <= 0) return null
+        const rel = f - baseFret + 1
+        if (rel < 1 || rel > fretsToShow) return null
+        const cx = padL + s * strGap
+        const cy = padT + (rel - 0.5) * fretGap
+        return (
+          <g key={`dot-${s}`}>
+            <circle cx={cx} cy={cy} r={compact ? 7.5 : 9} fill="#a98bff" stroke="#141720" strokeWidth="1.5" />
+            <text x={cx} y={cy + 3.5} textAnchor="middle" fill="#141022" fontSize="9.5" fontWeight="800">
+              {f}
+            </text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+export function StudioVisualizerModal({
+  open,
+  initialTab = 'drums',
+  onClose,
+  jobId,
+  trackName,
+  drumAnalysis,
+  harmonyAnalysis,
+  ready,
+  playing,
+  playbackRate,
+  activePreset,
+  getTime,
+  onSeek,
+  onTogglePlay,
+  onRateChange,
+  onApplyPreset,
+}: Props) {
+  const [tab, setTab] = useState<VisualizerTab>(initialTab)
+  const [demoRunning, setDemoRunning] = useState(true)
+  const [liveTime, setLiveTime] = useState(0)
+
+  // Lyrics state
+  const [lyrics, setLyrics] = useState<LyricsPayload | null>(null)
+  const [lyricsLoading, setLyricsLoading] = useState(false)
+  const [lyricsQuery, setLyricsQuery] = useState('')
+  const [editingLyrics, setEditingLyrics] = useState(false)
+  const [customLyricsText, setCustomLyricsText] = useState('')
+
+  const highwayRef = useRef<HTMLCanvasElement>(null)
+  const padRefs = useRef<Partial<Record<DrumPiece, SVGGElement | null>>>({})
+  const ringRefs = useRef<Partial<Record<DrumPiece, SVGCircleElement | null>>>({})
+  const barRefs = useRef<Partial<Record<DrumPiece, HTMLDivElement | null>>>({})
+  const badgeRefs = useRef<Partial<Record<DrumPiece, HTMLDivElement | null>>>({})
+  const bandBarRefs = useRef<Partial<Record<InstrumentGroup, HTMLDivElement | null>>>({})
+  const beatDotsRef = useRef<Array<HTMLSpanElement | null>>([])
+  const timeElRef = useRef<HTMLSpanElement | null>(null)
+  const activeLyricRef = useRef<HTMLButtonElement | null>(null)
+  const demoStartRef = useRef(performance.now())
+  const lastUiSyncRef = useRef(0)
+
+  useEffect(() => {
+    if (open) setTab(initialTab)
+  }, [open, initialTab])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
+  // Fetch synced lyrics automatically when modal opens for a real job
+  useEffect(() => {
+    if (!open || !jobId) {
+      setLyrics(null)
+      return
+    }
+    const ctrl = new AbortController()
+    setLyricsLoading(true)
+    fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/lyrics`, { signal: ctrl.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then((data: LyricsPayload | null) => {
+        if (data) {
+          setLyrics(data)
+          setLyricsQuery(data.query || '')
+          setCustomLyricsText(data.raw || '')
+        }
+      })
+      .catch(() => { /* aborted or offline */ })
+      .finally(() => setLyricsLoading(false))
+    return () => ctrl.abort()
+  }, [open, jobId])
+
+  async function searchLyrics(refresh = true) {
+    if (!jobId) return
+    setLyricsLoading(true)
+    try {
+      const qs = new URLSearchParams()
+      if (lyricsQuery.trim()) qs.set('q', lyricsQuery.trim())
+      if (refresh) qs.set('refresh', 'true')
+      const res = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/lyrics?${qs.toString()}`)
+      if (res.ok) {
+        const data: LyricsPayload = await res.json()
+        setLyrics(data)
+        setCustomLyricsText(data.raw || '')
+      }
+    } finally {
+      setLyricsLoading(false)
+    }
+  }
+
+  async function saveCustomLyrics() {
+    if (!jobId) return
+    setLyricsLoading(true)
+    try {
+      const res = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/lyrics`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ raw_text: customLyricsText, query: lyricsQuery }),
+      })
+      if (res.ok) {
+        const data: LyricsPayload = await res.json()
+        setLyrics(data)
+        setEditingLyrics(false)
+      }
+    } finally {
+      setLyricsLoading(false)
+    }
+  }
+
+  // Main 60 FPS visual loop (direct DOM for drums & meters + throttled 10 Hz sync for chord/lyric UI)
+  useEffect(() => {
+    if (!open) return
+    demoStartRef.current = performance.now()
+    let raf = 0
+
+    const smooth: Record<DrumPiece, number> = {
+      kick: 0, snare: 0, hihat: 0, rack_tom: 0, floor_tom: 0, crash: 0, ride: 0,
+    }
+
+    const tick = (now: number) => {
+      const isDemo = drumAnalysis.mode === 'demo' || !ready
+      const t = isDemo
+        ? (demoRunning ? (((now - demoStartRef.current) / 1000) * playbackRate) % drumAnalysis.duration : 0)
+        : getTime()
+
+      if (timeElRef.current) timeElRef.current.textContent = timecode(t)
+
+      // Update React chord/lyric state at ~10 Hz (smooth, zero wasted re-renders)
+      if (now - lastUiSyncRef.current > 100) {
+        lastUiSyncRef.current = now
+        setLiveTime(t)
+      }
+
+      const isActivePlayback = playing || (isDemo && demoRunning)
+      const beatLen = 60 / Math.max(40, drumAnalysis.bpm)
+      const beatIndex = Math.floor(t / beatLen) % 4
+      const beatPhase = (t % beatLen) / beatLen
+      const beatGlow = Math.max(0, 1 - beatPhase * 2.5)
+      beatDotsRef.current.forEach((dot, idx) => {
+        if (!dot) return
+        const active = isActivePlayback && idx === beatIndex
+        dot.style.opacity = active ? String(0.45 + beatGlow * 0.55) : '0.22'
+        dot.style.transform = active ? `scale(${1 + beatGlow * 0.35})` : 'scale(1)'
+      })
+
+      // Update drum kit pieces (used in Drums tab)
+      const frame = Math.max(0, Math.min(drumAnalysis.envelopes.kick.length - 1, Math.floor(t * drumAnalysis.frameRate)))
+      for (const piece of DRUM_PIECES) {
+        const raw = isActivePlayback ? (drumAnalysis.envelopes[piece.id][frame] || 0) : 0
+        smooth[piece.id] = raw > smooth[piece.id] ? raw : smooth[piece.id] * 0.84
+        const val = smooth[piece.id]
+
+        const pad = padRefs.current[piece.id]
+        if (pad) {
+          pad.style.transform = `scale(${(1 + val * 0.14).toFixed(3)})`
+          pad.style.filter = val > 0.14 ? `drop-shadow(0 0 ${Math.round(val * 22)}px ${piece.color})` : 'none'
+        }
+        const ring = ringRefs.current[piece.id]
+        if (ring) {
+          ring.style.opacity = val > 0.18 ? String(Math.min(0.95, val * 1.1)) : '0'
+          ring.setAttribute('stroke-width', String((1.5 + val * 5).toFixed(1)))
+        }
+        const bar = barRefs.current[piece.id]
+        if (bar) bar.style.width = `${Math.round(val * 100)}%`
+        const badge = badgeRefs.current[piece.id]
+        if (badge) badge.classList.toggle('hit-hot', val > 0.28)
+      }
+
+      // Update All-In-One band instrument energy bars
+      const hFrame = Math.max(0, Math.min(harmonyAnalysis.instrumentEnvelopes.vocals.length - 1, Math.floor(t * harmonyAnalysis.frameRate)))
+      for (const bm of BAND_METERS) {
+        const el = bandBarRefs.current[bm.id]
+        if (el) {
+          const level = isActivePlayback ? (harmonyAnalysis.instrumentEnvelopes[bm.id][hFrame] || 0) : 0
+          el.style.width = `${Math.round(level * 100)}%`
+        }
+      }
+
+      // Draw 7-lane rolling Drum Highway canvas when visible
+      const canvas = highwayRef.current
+      if (canvas) {
+        const host = canvas.parentElement
+        const w = host?.clientWidth || 500
+        const h = host?.clientHeight || 320
+        const dpr = window.devicePixelRatio || 1
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr)
+          canvas.height = Math.round(h * dpr)
+        }
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.save()
+          ctx.scale(dpr, dpr)
+          ctx.clearRect(0, 0, w, h)
+
+          const labelW = 72
+          const playX = labelW + 26
+          const trackW = Math.max(80, w - playX - 12)
+          const lookAhead = 2.4
+          const rowH = h / DRUM_PIECES.length
+
+          const firstBeat = Math.floor(t / beatLen)
+          for (let b = firstBeat; b < firstBeat + 12; b++) {
+            const dt = b * beatLen - t
+            if (dt < -0.25 || dt > lookAhead) continue
+            const x = playX + (dt / lookAhead) * trackW
+            ctx.beginPath()
+            ctx.strokeStyle = b % 4 === 0 ? '#2f3548' : '#1d212c'
+            ctx.lineWidth = 1
+            ctx.moveTo(x, 0)
+            ctx.lineTo(x, h)
+            ctx.stroke()
+          }
+
+          DRUM_PIECES.forEach((p, idx) => {
+            const y0 = idx * rowH
+            const yc = y0 + rowH / 2
+            ctx.fillStyle = idx % 2 === 0 ? '#12151d' : '#151822'
+            ctx.fillRect(0, y0, labelW, rowH)
+
+            ctx.strokeStyle = '#232836'
+            ctx.beginPath()
+            ctx.moveTo(0, y0 + rowH - 0.5)
+            ctx.lineTo(w, y0 + rowH - 0.5)
+            ctx.stroke()
+
+            ctx.fillStyle = smooth[p.id] > 0.25 ? p.color : '#8f96a8'
+            ctx.font = '700 10.5px Inter, "Segoe UI", sans-serif'
+            ctx.textBaseline = 'middle'
+            ctx.fillText(p.short, 10, yc)
+
+            const glow = smooth[p.id]
+            ctx.beginPath()
+            ctx.arc(playX, yc, 7 + glow * 4, 0, Math.PI * 2)
+            ctx.fillStyle = glow > 0.22 ? p.color : '#1b202c'
+            ctx.fill()
+            ctx.strokeStyle = p.color
+            ctx.lineWidth = 1.6
+            ctx.stroke()
+          })
+
+          ctx.strokeStyle = 'rgba(169, 139, 255, 0.55)'
+          ctx.lineWidth = 2
+          ctx.beginPath()
+          ctx.moveTo(playX, 0)
+          ctx.lineTo(playX, h)
+          ctx.stroke()
+
+          const laneIdx = Object.fromEntries(DRUM_PIECES.map((p, i) => [p.id, i])) as Record<DrumPiece, number>
+          for (let i = 0; i < drumAnalysis.hits.length; i++) {
+            const hit = drumAnalysis.hits[i]
+            const dt = hit.time - t
+            if (dt < -0.18) continue
+            if (dt > lookAhead) break
+            const x = playX + (dt / lookAhead) * trackW
+            const yc = (laneIdx[hit.piece] + 0.5) * rowH
+            const color = PIECE_META[hit.piece].color
+            const r = 4.5 + hit.velocity * 4.5
+            ctx.save()
+            ctx.globalAlpha = dt < 0 ? Math.max(0, 1 + dt * 5) : 0.95
+            ctx.fillStyle = color
+            ctx.shadowColor = color
+            ctx.shadowBlur = Math.abs(dt) < 0.08 ? 14 : 5
+            ctx.beginPath()
+            ctx.roundRect(x - r, yc - r * 0.72, r * 2, r * 1.44, 5)
+            ctx.fill()
+            ctx.restore()
+          }
+          ctx.restore()
+        }
+      }
+
+      raf = requestAnimationFrame(tick)
+    }
+
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [open, tab, drumAnalysis, harmonyAnalysis, ready, playing, playbackRate, demoRunning, getTime])
+
+  const chordInfo = useMemo(() => findChordAtTime(harmonyAnalysis.segments, liveTime), [harmonyAnalysis.segments, liveTime])
+  const currentChord = chordInfo.current
+  const nextChord = chordInfo.next
+  const bassRoot = useMemo(() => (currentChord ? getBassRoot(currentChord.root) : null), [currentChord])
+
+  const activeLyricIndex = useMemo(() => {
+    const lines = lyrics?.lines || []
+    if (!lines.length) return -1
+    let idx = -1
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].time <= liveTime + 0.15) idx = i
+      else break
+    }
+    return idx
+  }, [lyrics, liveTime])
+
+  useEffect(() => {
+    if (tab === 'lyrics' && activeLyricRef.current) {
+      activeLyricRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [activeLyricIndex, tab])
+
+  if (!open) return null
+
+  const effectiveBpm = Math.round(drumAnalysis.bpm * playbackRate)
+  const isDemo = drumAnalysis.mode === 'demo' || !ready
+  const lyricLines = lyrics?.lines || []
+  const currentLyric = activeLyricIndex >= 0 ? lyricLines[activeLyricIndex]?.text : ''
+  const nextLyric = activeLyricIndex + 1 < lyricLines.length ? lyricLines[activeLyricIndex + 1]?.text : ''
+
+  return (
+    <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="modal-card drum-viz-modal" role="dialog" aria-label="BandLab Studio Visualizer">
+        {/* Top Studio Bar */}
+        <div className="drum-viz-head">
+          <div className="drum-viz-title">
+            <div className="drum-viz-icon"><Music2 size={18} /></div>
+            <div>
+              <strong>Studio Visualizer Package</strong>
+              <small>
+                {trackName || 'Demo Groove — Load any separated song for live Key, Chords, Drums & Lyrics'}
+              </small>
+            </div>
+          </div>
+
+          <div className="drum-viz-controls">
+            <div className="key-pill" title="Detected Musical Key (Krumhansl-Schmuckler)">
+              <span>KEY</span>
+              <strong>{harmonyAnalysis.key}</strong>
+            </div>
+
+            <div className="bpm-pill" title="Detected song tempo × playback speed">
+              <Activity size={13} />
+              <strong>{effectiveBpm}</strong>
+              <span>BPM</span>
+              <div className="beat-dots">
+                {[0, 1, 2, 3].map(i => (
+                  <span key={i} ref={el => { beatDotsRef.current[i] = el }} />
+                ))}
+              </div>
+            </div>
+
+            <div className="chord-live-pill" title="Current & Upcoming Chord">
+              <strong>{currentChord?.chord || '—'}</strong>
+              {nextChord && <small>→ {nextChord.chord}</small>}
+            </div>
+
+            <span className="drum-time-pill" ref={timeElRef}>00:00</span>
+
+            <button
+              className="btn-accent sm-btn"
+              onClick={() => { if (isDemo) setDemoRunning(d => !d); else onTogglePlay() }}
+            >
+              {(isDemo ? demoRunning : playing) ? <><Pause size={13} /> Pause</> : <><Play size={13} /> Play</>}
+            </button>
+
+            <div className="speed-pills">
+              {[0.5, 0.75, 1, 1.25].map(r => (
+                <button key={r} className={playbackRate === r ? 'active' : ''} onClick={() => onRateChange(r)}>
+                  {r}×
+                </button>
+              ))}
+            </div>
+
+            <button className="icon-close" onClick={onClose} aria-label="Close visualizer">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* Tab Bar + Quick Instrument Solo Bar */}
+        <div className="viz-subbar">
+          <div className="viz-tabs">
+            <button className={tab === 'drums' ? 'active' : ''} onClick={() => setTab('drums')}>
+              <Drum size={13} /> Drums
+            </button>
+            <button className={tab === 'piano' ? 'active' : ''} onClick={() => setTab('piano')}>
+              <Piano size={13} /> Piano & Chords
+            </button>
+            <button className={tab === 'guitar' ? 'active' : ''} onClick={() => setTab('guitar')}>
+              <Guitar size={13} /> Guitar & Bass
+            </button>
+            <button className={tab === 'lyrics' ? 'active' : ''} onClick={() => setTab('lyrics')}>
+              <Mic2 size={13} /> Synced Lyrics
+            </button>
+            <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>
+              <LayoutGrid size={13} /> All-In-One Stage
+            </button>
+          </div>
+
+          {ready && (
+            <div className="viz-solo-bar">
+              <span>Quick Solo:</span>
+              {(['Full Mix', 'Drums Only', 'Piano Only', 'Guitar Only', 'Bass Only', 'All Vocals (Acapella)'] as Preset[]).map(p => (
+                <button
+                  key={p}
+                  className={activePreset === p ? 'active' : ''}
+                  onClick={() => onApplyPreset(p)}
+                >
+                  {p.replace(' Only', '').replace(' (Acapella)', '')}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* TAB 1: DRUMS */}
+        {tab === 'drums' && (
+          <>
+            <div className="drum-viz-body">
+              <div className="drum-kit-stage">
+                <div className="stage-label">
+                  LIVE DRUM KIT · {drumAnalysis.mode === 'isolated' ? 'ULTRA 14-STEM ISOLATED' : drumAnalysis.mode === 'spectral' ? 'MULTI-BAND ANALYSIS' : 'DEMO PREVIEW'}
+                </div>
+                <svg viewBox="0 0 460 330" className="drum-kit-svg" aria-label="Acoustic Drum Kit">
+                  <defs>
+                    <radialGradient id="drumHead" cx="45%" cy="40%" r="60%">
+                      <stop offset="0%" stopColor="#262b38" />
+                      <stop offset="100%" stopColor="#141720" />
+                    </radialGradient>
+                    <radialGradient id="cymbalGrad" cx="45%" cy="40%" r="60%">
+                      <stop offset="0%" stopColor="#353224" />
+                      <stop offset="100%" stopColor="#1a1813" />
+                    </radialGradient>
+                  </defs>
+                  <ellipse cx="230" cy="185" rx="195" ry="125" fill="#0d0f15" opacity="0.65" />
+                  {KIT_LAYOUT.map(item => {
+                    const meta = PIECE_META[item.id]
+                    return (
+                      <g
+                        key={item.id}
+                        ref={el => { padRefs.current[item.id] = el }}
+                        style={{ transformOrigin: `${item.cx}px ${item.cy}px`, transition: 'transform 45ms ease-out' }}
+                      >
+                        <circle ref={el => { ringRefs.current[item.id] = el }} cx={item.cx} cy={item.cy} r={item.r + 7} fill="none" stroke={meta.color} strokeWidth="2" opacity="0" />
+                        <circle cx={item.cx} cy={item.cy} r={item.r} fill={item.cymbal ? 'url(#cymbalGrad)' : 'url(#drumHead)'} stroke={meta.color} strokeWidth={item.id === 'kick' ? 3.2 : 2.2} />
+                        <circle cx={item.cx} cy={item.cy} r={item.cymbal ? item.r * 0.24 : item.r * 0.78} fill={item.cymbal ? meta.color : 'none'} fillOpacity={item.cymbal ? 0.22 : 0} stroke={meta.color} strokeOpacity="0.35" strokeWidth="1" />
+                        <text x={item.cx} y={item.cy + 3} textAnchor="middle" fill="#eef1f8" fontSize={item.r < 42 ? '9.5' : '11'} fontWeight="800" letterSpacing="0.8">
+                          {item.label}
+                        </text>
+                      </g>
+                    )
+                  })}
+                </svg>
+              </div>
+              <div className="drum-highway-stage">
+                <div className="stage-label">LIVE DRUM HIT TIMELINE · UPCOMING HITS →</div>
+                <div className="drum-highway-wrap"><canvas ref={highwayRef} /></div>
+              </div>
+            </div>
+            <div className="drum-meters-strip">
+              {DRUM_PIECES.map(p => (
+                <div key={p.id} className="drum-meter-card" ref={el => { badgeRefs.current[p.id] = el }} style={{ '--drum-color': p.color } as React.CSSProperties}>
+                  <div className="drum-meter-top"><i style={{ background: p.color }} /><span>{p.label}</span></div>
+                  <div className="drum-meter-track"><div className="drum-meter-fill" ref={el => { barRefs.current[p.id] = el }} style={{ background: p.color }} /></div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* TAB 2: PIANO & CHORDS */}
+        {tab === 'piano' && (
+          <div className="viz-pane-stack">
+            <div className="chord-hero-row">
+              <div className="chord-hero-card current">
+                <span className="stage-label">NOW PLAYING CHORD</span>
+                <div className="chord-big">{currentChord?.chord || '—'}</div>
+                <small>
+                  Notes: {(currentChord?.pitchClasses || []).map(pc => NOTE_NAMES[pc]).join(' · ') || '—'}
+                </small>
+              </div>
+              <div className="chord-hero-card">
+                <span className="stage-label">UP NEXT</span>
+                <div className="chord-big next">{nextChord?.chord || 'End'}</div>
+                <small>
+                  {nextChord ? `In ${Math.max(0, nextChord.start - liveTime).toFixed(1)}s` : 'End of track'}
+                </small>
+              </div>
+              <div className="chord-hero-card">
+                <span className="stage-label">DETECTED KEY & TEMPO</span>
+                <div className="chord-big next">{harmonyAnalysis.key}</div>
+                <small>{effectiveBpm} BPM · {harmonyAnalysis.segments.length} chord changes</small>
+              </div>
+            </div>
+
+            <div className="drum-kit-stage">
+              <div className="stage-label">3-OCTAVE LIVE PIANO KEYBOARD (PURPLE = ROOT · CYAN = CHORD TONES)</div>
+              <PianoKeyboardSVG chord={currentChord} />
+            </div>
+
+            <div className="drum-kit-stage">
+              <div className="stage-label">INTERACTIVE CHORD TIMELINE (CLICK ANY CHORD TO JUMP)</div>
+              <div className="chord-strip">
+                {harmonyAnalysis.segments.map((seg, i) => (
+                  <button
+                    key={`${seg.start}-${i}`}
+                    className={'chord-chip ' + (i === chordInfo.index ? 'active' : '')}
+                    onClick={() => { if (ready) onSeek(seg.start) }}
+                  >
+                    <strong>{seg.chord}</strong>
+                    <small>{timecode(seg.start)}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: GUITAR & BASS */}
+        {tab === 'guitar' && (
+          <div className="viz-two-col">
+            <div className="drum-kit-stage" style={{ alignItems: 'center' }}>
+              <div className="stage-label" style={{ alignSelf: 'flex-start' }}>
+                LIVE GUITAR FRETBOARD — {currentChord?.chord || '—'}
+              </div>
+              <GuitarFretboardSVG chord={currentChord} />
+              <div className="guitar-legend">
+                <span><b style={{ color: '#6ee7b7' }}>○</b> Open</span>
+                <span><b style={{ color: '#fb7185' }}>×</b> Muted</span>
+                <span><b style={{ color: '#a98bff' }}>●</b> Fret Number</span>
+              </div>
+            </div>
+
+            <div className="viz-pane-stack">
+              <div className="drum-kit-stage">
+                <div className="stage-label">UP NEXT ON GUITAR — {nextChord?.chord || '—'}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                  <div style={{ width: 175, flex: 'none' }}>
+                    <GuitarFretboardSVG chord={nextChord} compact />
+                  </div>
+                  <div>
+                    <div className="chord-big next" style={{ fontSize: 32 }}>{nextChord?.chord || 'End'}</div>
+                    <p style={{ fontSize: 12, color: '#9aa2b6', margin: '6px 0 0' }}>
+                      {nextChord
+                        ? `Get fingers ready in ${Math.max(0, nextChord.start - liveTime).toFixed(1)}s`
+                        : 'Last chord of the song'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="drum-kit-stage">
+                <div className="stage-label">4-STRING BASS ROOT GUIDE (E · A · D · G)</div>
+                <div className="bass-guide-box">
+                  <div className="bass-root-big">{currentChord ? NOTE_NAMES[currentChord.root] : '—'}</div>
+                  <div>
+                    <strong>
+                      {bassRoot
+                        ? `${bassRoot.stringName} String · ${bassRoot.fret === 0 ? 'Open (0)' : `Fret ${bassRoot.fret}`}`
+                        : 'Load a track'}
+                    </strong>
+                    <small style={{ display: 'block', color: '#959db2', marginTop: 3 }}>
+                      Song Key: {harmonyAnalysis.key} · Follow root note on Kick hits!
+                    </small>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: SYNCED LYRICS */}
+        {tab === 'lyrics' && (
+          <div className="viz-pane-stack" style={{ flex: 1, minHeight: 0 }}>
+            <div className="lyrics-toolbar">
+              <div className="lyrics-search-box">
+                <Search size={13} />
+                <input
+                  type="text"
+                  value={lyricsQuery}
+                  onChange={e => setLyricsQuery(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter') void searchLyrics(true) }}
+                  placeholder="Search song & artist for synced lyrics (e.g. Goodness of God Bethel)…"
+                  disabled={!jobId}
+                />
+              </div>
+              <button className="btn-ghost sm-btn" onClick={() => void searchLyrics(true)} disabled={!jobId || lyricsLoading}>
+                <RefreshCw size={13} /> {lyricsLoading ? 'Searching…' : 'Find Lyrics'}
+              </button>
+              <button className="btn-ghost sm-btn" onClick={() => setEditingLyrics(v => !v)} disabled={!jobId}>
+                <Edit3 size={13} /> {editingLyrics ? 'Back to Karaoke' : 'Paste / Edit Lyrics'}
+              </button>
+            </div>
+
+            {editingLyrics ? (
+              <div className="drum-kit-stage" style={{ flex: 1 }}>
+                <div className="stage-label">PASTE LRC ([00:15.00] LINE) OR PLAIN LYRICS</div>
+                <textarea
+                  className="lyrics-editor"
+                  value={customLyricsText}
+                  onChange={e => setCustomLyricsText(e.target.value)}
+                  placeholder="[00:12.50] First line of lyrics...&#10;Or paste plain lyrics (timestamps will auto-distribute across song duration)!"
+                />
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <button className="btn-accent sm-btn" onClick={() => void saveCustomLyrics()}>
+                    <Save size={13} /> Save Synced Lyrics
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="drum-kit-stage lyrics-stage" style={{ flex: 1 }}>
+                <div className="stage-label">
+                  LIVE KARAOKE LYRICS {lyrics?.synced ? '· TIME-SYNCED' : lyrics?.lines?.length ? '· ESTIMATED TIMING' : ''}
+                  {lyrics?.artist_name ? ` · ${lyrics.artist_name}` : ''}
+                </div>
+                <div className="lyrics-scroll">
+                  {!jobId && (
+                    <div className="lyrics-empty">Load a separated song from Recent Sessions to auto-fetch synced lyrics!</div>
+                  )}
+                  {jobId && lyricsLoading && (
+                    <div className="lyrics-empty">Fetching synced lyrics from LRCLIB…</div>
+                  )}
+                  {jobId && !lyricsLoading && lyricLines.length === 0 && (
+                    <div className="lyrics-empty">
+                      No lyrics found for &ldquo;{lyricsQuery || trackName}&rdquo;. Try editing the search box above or click <b>Paste / Edit Lyrics</b>!
+                    </div>
+                  )}
+                  {lyricLines.map((ln, idx) => (
+                    <button
+                      key={`${ln.time}-${idx}`}
+                      ref={idx === activeLyricIndex ? activeLyricRef : null}
+                      className={'lyric-line ' + (idx === activeLyricIndex ? 'active' : idx < activeLyricIndex ? 'past' : '')}
+                      onClick={() => { if (ready) onSeek(ln.time) }}
+                    >
+                      <span className="lyric-ts">{timecode(ln.time)}</span>
+                      <span className="lyric-txt">{ln.text}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: ALL-IN-ONE FULL BAND STAGE */}
+        {tab === 'all' && (
+          <div className="viz-all-grid">
+            <div className="drum-kit-stage">
+              <div className="stage-label">LIVE FULL-BAND INSTRUMENT ACTIVITY</div>
+              <div className="band-meters-list">
+                {BAND_METERS.map(bm => (
+                  <div key={bm.id} className="band-meter-row">
+                    <span>{bm.label}</span>
+                    <div className="drum-meter-track" style={{ flex: 1, height: 8 }}>
+                      <div className="drum-meter-fill" ref={el => { bandBarRefs.current[bm.id] = el }} style={{ background: bm.color }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="stage-label" style={{ marginTop: 12 }}>LIVE LYRIC LINE</div>
+              <div className="mini-lyric-box">
+                <strong>{currentLyric || (jobId ? 'Open Synced Lyrics tab to search or paste lyrics' : 'Load a song for synced lyrics')}</strong>
+                {nextLyric && <small>{nextLyric}</small>}
+              </div>
+            </div>
+
+            <div className="drum-kit-stage">
+              <div className="stage-label">LIVE CHORD ({currentChord?.chord || '—'} → {nextChord?.chord || '—'}) · PIANO & GUITAR</div>
+              <PianoKeyboardSVG chord={currentChord} compact />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-around', marginTop: 10, gap: 10 }}>
+                <div style={{ width: 175 }}><GuitarFretboardSVG chord={currentChord} compact /></div>
+                <div style={{ textAlign: 'center' }}>
+                  <div className="chord-big">{currentChord?.chord || '—'}</div>
+                  <div style={{ fontSize: 12, color: '#9ca4b8', marginTop: 4 }}>
+                    Key: <b style={{ color: '#e8ecf6' }}>{harmonyAnalysis.key}</b>
+                  </div>
+                  <div style={{ fontSize: 12, color: '#9ca4b8', marginTop: 2 }}>
+                    Bass Root: <b style={{ color: '#2dd4bf' }}>{bassRoot ? `${bassRoot.stringName} fret ${bassRoot.fret}` : '—'}</b>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

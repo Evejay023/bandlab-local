@@ -73,8 +73,8 @@ export function WaveformTimeline({ names, peaks, duration, position, start, end,
   return <section className="panel timeline-panel">
     <div className="section-heading"><div><div className="eyebrow">02 / TIMELINE</div><h2>Waveform editor</h2></div>
       <div className="timeline-actions">
-        <button className="drum-viz-btn" onClick={onOpenDrumViz} title="Open Live Drum Kit Visualizer & BPM Detector">
-          <Drum size={14} /> Drum Visualizer
+        <button className="drum-viz-btn" onClick={onOpenDrumViz} title="Open Studio Visualizer (Drums, Key, Chords, Piano, Guitar & Synced Lyrics)">
+          <Drum size={14} /> Studio Visualizer
         </button>
         <div className="timeline-tag"><AudioWaveform size={15}/>{preview ? 'Preview' : looping ? 'Loop active' : 'Multitrack'}</div>
       </div>

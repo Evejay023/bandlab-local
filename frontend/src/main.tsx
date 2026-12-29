@@ -41,8 +41,9 @@ import { TransportBar } from './components/TransportBar'
 import { CustomizePanel } from './components/CustomizePanel'
 import { ImportModelModal, type PendingImport } from './components/ImportModelModal'
 import { GuidedTourOverlay, HelpGuideModal, TOUR_STEPS } from './components/HelpGuideModal'
-import { DrumVisualizerModal } from './components/DrumVisualizerModal'
+import { StudioVisualizerModal } from './components/StudioVisualizerModal'
 import { analyzeDrums, buildDemoDrumAnalysis, type DrumAnalysis } from './audio/drumAnalyzer'
+import { analyzeHarmony, buildDemoHarmonyAnalysis, type HarmonyAnalysis } from './audio/harmonyAnalyzer'
 import './style.css'
 
 const defaults = (names: StemName[]): StemControl[] => names.map(name => ({ name, muted: false, solo: false, volume: 1 }))
@@ -80,6 +81,7 @@ function App() {
   const [customizeOpen, setCustomizeOpen] = useState(false)
   const [drumVizOpen, setDrumVizOpen] = useState(false)
   const [drumAnalysis, setDrumAnalysis] = useState<DrumAnalysis>(() => buildDemoDrumAnalysis())
+  const [harmonyAnalysis, setHarmonyAnalysis] = useState<HarmonyAnalysis>(() => buildDemoHarmonyAnalysis())
   const [pendingImports, setPendingImports] = useState<PendingImport[]>([])
   const [selectedLibraryPaths, setSelectedLibraryPaths] = useState<string[]>([])
   const [submittingImport, setSubmittingImport] = useState(false)
@@ -486,16 +488,14 @@ function App() {
   useEffect(() => {
     if (!drumVizOpen) return
     if (ready && engine.current && duration > 0) {
-      setDrumAnalysis(analyzeDrums(name => engine.current?.getBuffer(name), duration))
+      const getter = (name: StemName) => engine.current?.getBuffer(name)
+      setDrumAnalysis(analyzeDrums(getter, duration))
+      setHarmonyAnalysis(analyzeHarmony(getter, duration))
     } else {
       setDrumAnalysis(buildDemoDrumAnalysis())
+      setHarmonyAnalysis(buildDemoHarmonyAnalysis())
     }
   }, [drumVizOpen, ready, duration, job?.job_id])
-
-  const drumsSoloed = preset === 'Drums Only'
-  function toggleSoloDrums() {
-    applyPreset(drumsSoloed ? 'Full Mix' : 'Drums Only')
-  }
 
   return (
     <div
@@ -842,19 +842,23 @@ function App() {
         />
       )}
 
-      <DrumVisualizerModal
+      <StudioVisualizerModal
         open={drumVizOpen}
+        initialTab="drums"
         onClose={() => setDrumVizOpen(false)}
-        analysis={drumAnalysis}
+        jobId={job?.job_id || null}
         trackName={job?.filename || ''}
+        drumAnalysis={drumAnalysis}
+        harmonyAnalysis={harmonyAnalysis}
         ready={ready}
         playing={playing}
         playbackRate={rate}
-        drumsSoloed={drumsSoloed}
+        activePreset={preset}
         getTime={() => engine.current?.currentTime ?? position}
+        onSeek={seek}
         onTogglePlay={() => void togglePlay()}
         onRateChange={r => { setRate(r); void engine.current?.setRate(r) }}
-        onToggleSoloDrums={toggleSoloDrums}
+        onApplyPreset={applyPreset}
       />
     </div>
   )

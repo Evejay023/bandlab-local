@@ -5,8 +5,10 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
+from pydantic import BaseModel
 
 from library import add_folder_config, remove_folder_config, scan_library, validate_library_file
+from lyrics import clean_track_query, fetch_lrclib_sync, load_cached_lyrics, parse_lrc, save_cached_lyrics
 from models import (
     AddFolderRequest,
     ExportRequest,
@@ -188,3 +190,44 @@ async def export_trim(job_id: str, req: ExportRequest) -> FileResponse:
         media_type=media_type,
         filename=dl_name,
     )
+
+
+class LyricsSaveRequest(BaseModel):
+    raw_text: str = ""
+    query: str | None = None
+
+
+@app.get("/api/jobs/{job_id}/lyrics")
+async def get_job_lyrics(job_id: str, q: str | None = None, refresh: bool = False):
+    job = job_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    job_dir = job_manager._job_dir(job_id)
+    if not refresh and not q:
+        cached = load_cached_lyrics(job_dir)
+        if cached is not None:
+            return cached
+    search_q = (q or "").strip() or clean_track_query(job.filename)
+    data = await asyncio.to_thread(fetch_lrclib_sync, search_q, float(job.duration or 180.0))
+    if job_dir.exists():
+        save_cached_lyrics(job_dir, data)
+    return data
+
+
+@app.post("/api/jobs/{job_id}/lyrics")
+async def save_job_lyrics(job_id: str, req: LyricsSaveRequest):
+    job = job_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    job_dir = job_manager._job_dir(job_id)
+    lines, is_synced = parse_lrc(req.raw_text, float(job.duration or 180.0))
+    data = {
+        "query": req.query or clean_track_query(job.filename),
+        "source": "custom",
+        "synced": is_synced,
+        "lines": lines,
+        "raw": req.raw_text,
+    }
+    if job_dir.exists():
+        save_cached_lyrics(job_dir, data)
+    return data
