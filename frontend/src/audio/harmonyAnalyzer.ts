@@ -29,7 +29,7 @@ export type ChordSegment = {
 export type InstrumentGroup = 'vocals' | 'drums' | 'bass' | 'guitar' | 'piano' | 'other'
 
 export type HarmonyAnalysis = {
-  mode: 'nnls_viterbi_v2' | 'cqt_viterbi' | 'isolated' | 'demo'
+  mode: 'nnls_viterbi_v3' | 'nnls_viterbi_v2' | 'cqt_viterbi' | 'isolated' | 'demo'
   key: string
   keyRoot: number
   keyMode: 'Major' | 'Minor'
@@ -495,7 +495,7 @@ export function mergeBackendAnalysis(base: HarmonyAnalysis, backend: BackendAnal
   const useFlats = typeof backend.useFlats === 'boolean' ? backend.useFlats : shouldUseFlats(keyRoot, keyMode)
   return {
     ...base,
-    mode: backend.mode === 'nnls_viterbi_v2' ? 'nnls_viterbi_v2' : 'cqt_viterbi',
+    mode: backend.mode?.startsWith('nnls_viterbi') ? 'nnls_viterbi_v3' : 'cqt_viterbi',
     key: backend.key || base.key,
     keyRoot,
     keyMode,

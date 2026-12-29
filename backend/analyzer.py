@@ -25,7 +25,7 @@ import librosa
 import numpy as np
 from scipy.optimize import nnls
 
-ANALYSIS_MODE_VERSION = "nnls_viterbi_v2"
+ANALYSIS_MODE_VERSION = "nnls_viterbi_v3"
 
 NOTE_SHARPS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 NOTE_FLATS  = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
@@ -395,6 +395,17 @@ def analyze_job_harmony_sync(job_dir: Path, stems_dir: Path, duration: float) ->
         if beats[-1] != n_frames - 1:
             beats = np.append(beats, n_frames - 1)
 
+    # Subdivide slow beats (> 0.58s, e.g. 63 BPM ballads where 1 beat = 0.95s!) into half-beats
+    # so chord changes snap tightly to the exact half-beat with zero lag!
+    sub_beats: list[int] = [int(beats[0])]
+    max_step_frames = int(round(0.58 * sr / hop_length))
+    for i in range(len(beats) - 1):
+        b0, b1 = int(beats[i]), int(beats[i + 1])
+        if (b1 - b0) > max_step_frames:
+            sub_beats.append((b0 + b1) // 2)
+        sub_beats.append(b1)
+    beats = np.array(sub_beats, dtype=np.int64)
+
     n_beats = len(beats) - 1
 
     # 5. Beat-Synchronous LINEAR NNLS Harmonic Deconvolution + Post-NNLS Log Compression!
@@ -437,16 +448,18 @@ def analyze_job_harmony_sync(job_dir: Path, stems_dir: Path, duration: float) ->
     key_name, key_root, key_mode, use_flats = _detect_key_multicue(global_nnls, bass_hist, cadence_hist)
     diatonic_bonus = _diatonic_chord_bonuses(key_root, key_mode)
 
-    # 7. Per-Beat Extended Chord Likelihoods (84 chords: maj, min, 7, maj7, m7, sus4, dim)
-    beat_probs = np.zeros((NUM_CHORDS, n_beats), dtype=np.float64)
+    # 7. Per-Sub-Beat Extended Chord Log-Likelihoods (84 chords: maj, min, 7, maj7, m7, sus4, dim)
+    beat_log_probs = np.zeros((NUM_CHORDS, n_beats), dtype=np.float64)
     norm_chromas = np.zeros((12, n_beats), dtype=np.float64)
+    bass_top_pc = np.full(n_beats, -1, dtype=np.int32)
 
     for b_idx in range(n_beats):
         # Blend NNLS harmonic chroma with a clean fundamental bass anchor (no overtones!)
         b_vec = beat_bass_pc[:, b_idx]
         b_norm = np.linalg.norm(b_vec)
-        if b_norm > 1e-6:
+        if b_norm > 0.08:
             b_unit = b_vec / b_norm
+            bass_top_pc[b_idx] = int(np.argmax(b_vec))
         else:
             b_unit = np.zeros(12, dtype=np.float64)
 
@@ -467,41 +480,80 @@ def analyze_job_harmony_sync(job_dir: Path, stems_dir: Path, duration: float) ->
         # Base cosine template score
         sim = (CHORD_TEMPLATES @ combined_unit) - CHORD_PENALTIES + diatonic_bonus
 
-        # Explicit 3rd-clarity contrast + Bass Root Lock!
-        has_clear_bass = b_norm > 0.12
+        # Explicit 3rd-clarity contrast + Strong Bass Root Lock (cleanly separates A vs F#m, C vs Am, etc.)
+        has_clear_bass = b_norm > 0.10
+        has_clear_harm = ch_norm > 0.04
         for c_idx, (root, qual, pcs) in enumerate(CHORD_META):
-            # Bass root bonus: strong root match, gentle credit for 1st-inversion (3rd in bass) or 5th in bass
             if has_clear_bass:
-                sim[c_idx] += 0.38 * b_unit[root]
+                sim[c_idx] += 0.50 * b_unit[root]
                 if qual in ("maj", "7", "maj7"):
                     sim[c_idx] += 0.10 * b_unit[(root + 4) % 12]
-                    # Penalize Major chord if Minor 3rd is clearly louder than Major 3rd in NNLS treble!
-                    sim[c_idx] -= 0.18 * max(0.0, ch_unit[(root + 3) % 12] - ch_unit[(root + 4) % 12])
                 elif qual in ("min", "m7"):
                     sim[c_idx] += 0.10 * b_unit[(root + 3) % 12]
-                    # Penalize Minor chord if Major 3rd is clearly louder than Minor 3rd in NNLS treble!
+            if has_clear_harm:
+                if qual in ("maj", "7", "maj7"):
+                    sim[c_idx] -= 0.18 * max(0.0, ch_unit[(root + 3) % 12] - ch_unit[(root + 4) % 12])
+                elif qual in ("min", "m7"):
                     sim[c_idx] -= 0.18 * max(0.0, ch_unit[(root + 4) % 12] - ch_unit[(root + 3) % 12])
 
-        # Softmax with crisp temperature; flatten quietly on silent beats so Viterbi holds smoothly
-        temp = 8.5 if beat_energy[b_idx] > 0.12 else 2.5
+        # Quiet piano intros (beat_energy ~0.02..0.10) STILL have crystal-clear harmony -> keep sharp temp!
+        # Only flatten on true dead silence (< 0.012).
+        is_audible = (beat_energy[b_idx] > 0.015) or (ch_norm > 0.04) or has_clear_bass
+        temp = 9.5 if is_audible else 1.5
         logits = (sim - sim.max()) * temp
-        probs = np.exp(logits)
-        probs /= probs.sum() + 1e-12
-        beat_probs[:, b_idx] = probs
+        log_z = float(np.log(np.sum(np.exp(logits)) + 1e-12))
+        beat_log_probs[:, b_idx] = logits - log_z
 
-    # 8. Harmonic-Novelty-Aware Viterbi HMM Decoding
-    # Strong self-transition keeps chords clean across full bars (no noisy 1-beat flicker!)
-    stay_prob = 0.88
-    move_prob = (1.0 - stay_prob) / float(NUM_CHORDS - 1)
-    transition = np.full((NUM_CHORDS, NUM_CHORDS), move_prob, dtype=np.float64)
-    np.fill_diagonal(transition, stay_prob)
-    # Slightly favor transitioning into diatonic chords of the detected key
-    for c_idx in range(NUM_CHORDS):
-        if diatonic_bonus[c_idx] > 0:
-            transition[:, c_idx] *= 1.0 + 3.2 * diatonic_bonus[c_idx]
-    transition /= transition.sum(axis=1, keepdims=True)
+    # 8. Dynamic Harmonic-Novelty-Aware Log-Viterbi Decoding
+    # Unlike a fixed 1/83 transition matrix (which caused 609x stickiness!), our switch penalty is:
+    # - Independent of chord dictionary size (so 84 chords never become sluggish!)
+    # - Dynamically slashed whenever the bass root changes OR harmonic chroma shifts sharply!
+    dp = np.zeros((n_beats, NUM_CHORDS), dtype=np.float64)
+    backptr = np.zeros((n_beats, NUM_CHORDS), dtype=np.int32)
+    dp[0] = beat_log_probs[:, 0]
 
-    path = librosa.sequence.viterbi(beat_probs, transition)
+    for t in range(1, n_beats):
+        # Measure harmonic change novelty (0 = identical chroma, 1 = completely different chord)
+        c_prev = norm_chromas[:, t - 1]
+        c_cur = norm_chromas[:, t]
+        cos_sim = float(np.dot(c_prev, c_cur))
+        novelty = max(0.0, min(1.0, 1.0 - cos_sim))
+
+        bass_changed = (
+            bass_top_pc[t] >= 0
+            and bass_top_pc[t - 1] >= 0
+            and bass_top_pc[t] != bass_top_pc[t - 1]
+        )
+
+        # Dynamic switch cost: responsive (1.15) on clear bass/harmonic changes -> instant chord switch!
+        # Steady (2.85) on sustained harmony -> zero passing-note flicker!
+        if bass_changed:
+            switch_pen = 1.15
+        elif novelty > 0.24:
+            switch_pen = 1.45
+        elif novelty > 0.14:
+            switch_pen = 2.05
+        else:
+            switch_pen = 2.85
+
+        prev_row = dp[t - 1]
+        best_prev_idx = int(np.argmax(prev_row))
+        best_prev_val = float(prev_row[best_prev_idx])
+
+        # Vectorized Viterbi update: stay on same chord (cost 0) vs switch from best_prev (cost switch_pen)
+        stay_vals = prev_row
+        switch_vals = np.full(NUM_CHORDS, best_prev_val - switch_pen, dtype=np.float64)
+        # Gentle ease when moving into a diatonic chord of the key
+        switch_vals += 0.35 * diatonic_bonus
+
+        choose_switch = switch_vals > stay_vals
+        dp[t] = beat_log_probs[:, t] + np.where(choose_switch, switch_vals, stay_vals)
+        backptr[t] = np.where(choose_switch, best_prev_idx, np.arange(NUM_CHORDS, dtype=np.int32))
+
+    path = np.zeros(n_beats, dtype=np.int32)
+    path[-1] = int(np.argmax(dp[-1]))
+    for t in range(n_beats - 2, -1, -1):
+        path[t] = backptr[t + 1, path[t + 1]]
 
     # 9. Merge consecutive identical chords + prune micro-jitter (< 0.48s sandwich blips)
     beat_times = librosa.frames_to_time(beats, sr=sr, hop_length=hop_length)
@@ -523,15 +575,18 @@ def analyze_job_harmony_sync(job_dir: Path, stems_dir: Path, duration: float) ->
                 "end": t_end,
             })
 
-    # Clean up ultra-short single-beat sandwich blips (A -> tiny B -> A)
+    # Clean up ultra-short single-sub-beat passing blips (< 0.65s)
     segments: list[dict[str, Any]] = []
     for idx, seg in enumerate(raw_segments):
         dur_s = seg["end"] - seg["start"]
         if (
             0 < idx < len(raw_segments) - 1
-            and dur_s < 0.52
+            and dur_s < 0.65
             and segments
-            and segments[-1]["chord"] == raw_segments[idx + 1]["chord"]
+            and (
+                segments[-1]["chord"] == raw_segments[idx + 1]["chord"]
+                or dur_s < 0.52
+            )
         ):
             segments[-1]["end"] = seg["end"]
             continue

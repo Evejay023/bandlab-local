@@ -92,6 +92,14 @@ function App() {
   const [analyzingBackend, setAnalyzingBackend] = useState(false)
   const [preloadedLyrics, setPreloadedLyrics] = useState<LyricsPayload | null>(null)
   const [lyricsLoadingExternal, setLyricsLoadingExternal] = useState(false)
+  const [autoSyncState, setAutoSyncState] = useState<{ active: boolean; attempt: number; maxAttempts: number; detail: string }>({
+    active: false,
+    attempt: 0,
+    maxAttempts: 10,
+    detail: '',
+  })
+  const manualLyricsJobsRef = useRef<Set<string>>(new Set())
+  const autoSyncAbortRef = useRef<AbortController | null>(null)
   const [transpose, setTranspose] = useState(0)
   const [pendingImports, setPendingImports] = useState<PendingImport[]>([])
   const [selectedLibraryPaths, setSelectedLibraryPaths] = useState<string[]>([])
@@ -503,14 +511,25 @@ function App() {
     setPreloadedLyrics(null)
   }, [job?.job_id])
 
-  // Auto-analyze Drums + High-Accuracy Backend CQT+Viterbi Chords/Key + Auto-Fetch Lyrics as soon as ANY song loads!
+  const takeManualLyricsControl = useCallback((targetJobId?: string | null) => {
+    const id = targetJobId || job?.job_id
+    if (id) manualLyricsJobsRef.current.add(id)
+    autoSyncAbortRef.current?.abort()
+    autoSyncAbortRef.current = null
+    setLyricsLoadingExternal(false)
+    setAutoSyncState({ active: false, attempt: 0, maxAttempts: 10, detail: '' })
+  }, [job?.job_id])
+
+  // Auto-analyze Drums + Studio NNLS+Bass Chords/Key + Smart 1-10 Attempt Auto-Vocal-Sync on first song select!
   useEffect(() => {
     if (!ready || !engine.current || !duration || !job?.job_id) {
       setDrumAnalysis(buildDemoDrumAnalysis())
       setHarmonyAnalysis(buildDemoHarmonyAnalysis())
       setPreloadedLyrics(null)
+      setAutoSyncState({ active: false, attempt: 0, maxAttempts: 10, detail: '' })
       return
     }
+    const currentJobId = job.job_id
     const getter = (name: StemName) => engine.current?.getBuffer(name)
     const localDrums = analyzeDrums(getter, duration)
     const localHarmony = analyzeHarmony(getter, duration)
@@ -519,7 +538,7 @@ function App() {
 
     const ctrl = new AbortController()
     setAnalyzingBackend(true)
-    fetch(`${API_URL}/api/jobs/${encodeURIComponent(job.job_id)}/analysis`, { signal: ctrl.signal })
+    fetch(`${API_URL}/api/jobs/${encodeURIComponent(currentJobId)}/analysis`, { signal: ctrl.signal })
       .then(r => (r.ok ? r.json() : null))
       .then((backendData: BackendAnalysisResponse | null) => {
         if (backendData && backendData.segments?.length) {
@@ -529,16 +548,109 @@ function App() {
       .catch(() => { /* fallback to local harmony */ })
       .finally(() => setAnalyzingBackend(false))
 
-    setLyricsLoadingExternal(true)
-    fetch(`${API_URL}/api/jobs/${encodeURIComponent(job.job_id)}/lyrics`, { signal: ctrl.signal })
-      .then(r => (r.ok ? r.json() : null))
-      .then((data: LyricsPayload | null) => {
-        if (data) setPreloadedLyrics(data)
-      })
-      .catch(() => { /* ignore */ })
-      .finally(() => setLyricsLoadingExternal(false))
+    // Smart 1-10 Attempt Auto-Vocal-Sync Loop (stops immediately when high-accuracy locked OR user takes manual control)
+    autoSyncAbortRef.current?.abort()
+    const syncCtrl = new AbortController()
+    autoSyncAbortRef.current = syncCtrl
 
-    return () => ctrl.abort()
+    const scoreLyrics = (d: LyricsPayload | null): number => {
+      if (!d || !d.lines?.length) return 0
+      const conf = typeof d.sync_confidence === 'number' ? d.sync_confidence : (d.vocal_synced ? 0.65 : 0.2)
+      return conf + (d.mms_refined ? 0.35 : 0) + (d.vocal_synced ? 0.25 : 0)
+    }
+    const isLockedAccurate = (d: LyricsPayload | null): boolean =>
+      Boolean(d && d.lines?.length >= 3 && d.vocal_synced && d.mms_refined && (d.sync_confidence ?? 0) >= 0.75)
+
+    const runAutoVocalSync = async () => {
+      const MAX_ATTEMPTS = 10
+      let bestData: LyricsPayload | null = null
+      let bestScore = -1
+
+      setLyricsLoadingExternal(true)
+      try {
+        for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+          if (syncCtrl.signal.aborted || manualLyricsJobsRef.current.has(currentJobId)) break
+
+          setAutoSyncState({
+            active: true,
+            attempt,
+            maxAttempts: MAX_ATTEMPTS,
+            detail:
+              attempt === 1
+                ? 'Checking cached RTX neural sync…'
+                : attempt === 2
+                  ? 'Forced-aligning lyrics to vocal stem…'
+                  : attempt === 3
+                    ? 'Re-transcribing isolated vocal chunks…'
+                    : attempt === 4
+                      ? 'Switching to direct voice-only neural sync…'
+                      : `Refining vocal sync accuracy (attempt ${attempt}/${MAX_ATTEMPTS})…`,
+          })
+
+          let data: LyricsPayload | null = null
+          try {
+            if (attempt === 1) {
+              const r = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(currentJobId)}/lyrics`, {
+                signal: syncCtrl.signal,
+              })
+              if (r.ok) data = await r.json()
+            } else {
+              const mode = attempt === 4 || (attempt >= 6 && attempt % 2 === 0) ? 'whisper_only' : 'align'
+              const forceTranscribe = attempt === 3 || attempt === 5 || attempt === 8
+              const r = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(currentJobId)}/lyrics/sync`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode, force_transcribe: forceTranscribe }),
+                signal: syncCtrl.signal,
+              })
+              if (r.ok) data = await r.json()
+            }
+          } catch {
+            if (syncCtrl.signal.aborted) break
+          }
+
+          if (syncCtrl.signal.aborted || manualLyricsJobsRef.current.has(currentJobId)) break
+
+          const sc = scoreLyrics(data)
+          if (data && sc > bestScore) {
+            bestData = data
+            bestScore = sc
+            setPreloadedLyrics(data)
+          }
+
+          // Stop immediately once high-accuracy vocal lock is achieved (or user has custom lyrics)
+          if (isLockedAccurate(bestData) || data?.source === 'custom') {
+            break
+          }
+
+          // Brief pause before next retry attempt
+          await new Promise<void>(resolve => {
+            const t = window.setTimeout(resolve, attempt < 4 ? 700 : 1800)
+            syncCtrl.signal.addEventListener('abort', () => { clearTimeout(t); resolve() }, { once: true })
+          })
+        }
+      } finally {
+        if (!syncCtrl.signal.aborted) {
+          setLyricsLoadingExternal(false)
+          setAutoSyncState({ active: false, attempt: 0, maxAttempts: 10, detail: '' })
+        }
+      }
+    }
+
+    if (!manualLyricsJobsRef.current.has(currentJobId)) {
+      void runAutoVocalSync()
+    } else {
+      // User already switched to manual mode for this song — just fetch cached lyrics once
+      fetch(`${API_URL}/api/jobs/${encodeURIComponent(currentJobId)}/lyrics`, { signal: ctrl.signal })
+        .then(r => (r.ok ? r.json() : null))
+        .then((data: LyricsPayload | null) => { if (data) setPreloadedLyrics(data) })
+        .catch(() => {})
+    }
+
+    return () => {
+      ctrl.abort()
+      syncCtrl.abort()
+    }
   }, [ready, duration, job?.job_id])
 
   const transposedHarmony = useMemo(
@@ -912,6 +1024,8 @@ function App() {
         analyzingBackend={analyzingBackend}
         preloadedLyrics={preloadedLyrics}
         lyricsLoadingExternal={lyricsLoadingExternal}
+        autoSyncState={autoSyncState}
+        onTakeManualLyricsControl={() => takeManualLyricsControl(job?.job_id)}
         onLyricsUpdated={setPreloadedLyrics}
         ready={ready}
         playing={playing}

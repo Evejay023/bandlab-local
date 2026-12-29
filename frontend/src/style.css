@@ -524,6 +524,12 @@ footer select{margin-left:5px;border:1px solid #343842;border-radius:5px;padding
 .sync-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-weight:700;font-size:11px}
 .sync-badge.good{background:rgba(45,212,191,.14);border:1px solid rgba(45,212,191,.42);color:#5eead4}
 .sync-badge.warn{background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35);color:#fcd34d}
+.sync-badge.syncing{background:rgba(169,139,255,.16);border:1px solid rgba(169,139,255,.48);color:#dcd0ff}
+.manual-stop-btn{
+  margin-left:6px;padding:2px 8px;border-radius:6px;border:1px solid rgba(251,113,133,.5);
+  background:rgba(251,113,133,.16);color:#fda4af;font-size:10.5px;font-weight:700;cursor:pointer;
+}
+.manual-stop-btn:hover{background:rgba(251,113,133,.3);color:#fff}
 .sync-offset-controls{display:inline-flex;align-items:center;gap:4px;color:#939bb0;font-size:11px}
 .sync-offset-controls button{
   padding:3px 7px;border-radius:6px;border:1px solid #2e3446;background:#181c27;color:#cfd5e4;

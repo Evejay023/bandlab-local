@@ -64,6 +64,8 @@ type Props = {
   analyzingBackend: boolean
   preloadedLyrics: LyricsPayload | null
   lyricsLoadingExternal: boolean
+  autoSyncState?: { active: boolean; attempt: number; maxAttempts: number; detail: string }
+  onTakeManualLyricsControl?: () => void
   onLyricsUpdated: (data: LyricsPayload) => void
   ready: boolean
   playing: boolean
@@ -301,6 +303,8 @@ export function StudioVisualizerModal({
   analyzingBackend,
   preloadedLyrics,
   lyricsLoadingExternal,
+  autoSyncState,
+  onTakeManualLyricsControl,
   onLyricsUpdated,
   ready,
   playing,
@@ -382,6 +386,7 @@ export function StudioVisualizerModal({
 
   async function searchLyrics(refresh = true) {
     if (!jobId) return
+    onTakeManualLyricsControl?.()
     setLyricsLoading(true)
     setLyricsSyncStatus('Finding & locking lyrics to vocal stem…')
     try {
@@ -404,6 +409,7 @@ export function StudioVisualizerModal({
 
   async function resyncLyricsToVocals(mode: 'align' | 'whisper_only') {
     if (!jobId) return
+    onTakeManualLyricsControl?.()
     setLyricsLoading(true)
     setLyricsSyncStatus(
       mode === 'whisper_only'
@@ -430,6 +436,7 @@ export function StudioVisualizerModal({
   }
 
   async function nudgeSyncOffset(deltaOrReset: number, isReset = false) {
+    onTakeManualLyricsControl?.()
     const next = isReset ? 0 : Math.round(Math.max(-30, Math.min(30, syncOffset + deltaOrReset)) * 100) / 100
     setSyncOffset(next)
     if (!jobId) return
@@ -697,7 +704,7 @@ export function StudioVisualizerModal({
               <strong>Studio Visualizer Package</strong>
               <small>
                 {trackName || 'Demo Groove — Load any separated song for live Key, Chords, Drums & Lyrics'}
-                {harmonyAnalysis.mode === 'nnls_viterbi_v2'
+                {harmonyAnalysis.mode === 'nnls_viterbi_v3' || harmonyAnalysis.mode === 'nnls_viterbi_v2'
                   ? ' · ✨ Studio NNLS+Bass Chords'
                   : harmonyAnalysis.mode === 'cqt_viterbi'
                     ? ' · ✨ Studio CQT+Viterbi Chords'
@@ -998,15 +1005,30 @@ export function StudioVisualizerModal({
               >
                 <Sparkles size={13} /> Voice Only
               </button>
-              <button className="btn-ghost sm-btn" onClick={() => setEditingLyrics(v => !v)} disabled={!jobId}>
+              <button
+                className="btn-ghost sm-btn"
+                onClick={() => { onTakeManualLyricsControl?.(); setEditingLyrics(v => !v) }}
+                disabled={!jobId}
+              >
                 <Edit3 size={13} /> {editingLyrics ? 'Back to Karaoke' : 'Paste / Edit'}
               </button>
             </div>
 
-            {!editingLyrics && jobId && lyricLines.length > 0 && (
+            {!editingLyrics && jobId && (lyricLines.length > 0 || autoSyncState?.active) && (
               <div className="lyrics-sync-bar">
                 <div className="sync-status-pills">
-                  {lyrics?.vocal_synced ? (
+                  {autoSyncState?.active ? (
+                    <span className="sync-badge syncing">
+                      🔄 Auto-Syncing to Vocals (Attempt {autoSyncState.attempt}/{autoSyncState.maxAttempts}) — {autoSyncState.detail}
+                      <button
+                        className="manual-stop-btn"
+                        onClick={() => onTakeManualLyricsControl?.()}
+                        title="Stop automatic retry and switch to manual control"
+                      >
+                        Manual / Stop
+                      </button>
+                    </span>
+                  ) : lyrics?.vocal_synced ? (
                     <span className="sync-badge good">
                       {lyrics.mms_refined ? '⚡ RTX Neural Phoneme-Locked (20ms)' : '✨ Vocal-Stem Locked'}
                       {typeof lyrics.sync_confidence === 'number'
