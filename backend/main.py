@@ -9,7 +9,14 @@ from pydantic import BaseModel
 
 from analyzer import analyze_job_harmony_sync, load_cached_analysis
 from library import add_folder_config, remove_folder_config, scan_library, validate_library_file
-from lyrics import clean_track_query, fetch_lrclib_sync, load_cached_lyrics, parse_lrc, save_cached_lyrics
+from lyrics import (
+    LYRICS_SCHEMA_VERSION,
+    clean_track_query,
+    fetch_and_sync_lyrics,
+    load_cached_lyrics,
+    parse_lrc,
+    save_cached_lyrics,
+)
 from models import (
     AddFolderRequest,
     ExportRequest,
@@ -196,6 +203,16 @@ async def export_trim(job_id: str, req: ExportRequest) -> FileResponse:
 class LyricsSaveRequest(BaseModel):
     raw_text: str = ""
     query: str | None = None
+    align_to_vocals: bool = True
+
+
+class LyricsOffsetRequest(BaseModel):
+    offset_sec: float = 0.0
+
+
+class LyricsSyncRequest(BaseModel):
+    mode: str = "align"  # "align" | "whisper_only"
+    force_transcribe: bool = False
 
 
 @app.get("/api/jobs/{job_id}/analysis")
@@ -220,11 +237,20 @@ async def get_job_lyrics(job_id: str, q: str | None = None, refresh: bool = Fals
     job_dir = job_manager._job_dir(job_id)
     if not refresh and not q:
         cached = load_cached_lyrics(job_dir)
-        # Re-attempt automatically if an older cache only had empty "not_found"
-        if cached is not None and (cached.get("lines") or cached.get("source") == "custom"):
+        # Auto-upgrade old unaligned v1 caches (like studio LRCLIB on live recordings!)
+        if (
+            cached is not None
+            and cached.get("version") == LYRICS_SCHEMA_VERSION
+            and (cached.get("lines") or cached.get("source") == "custom")
+        ):
             return cached
     search_q = (q or "").strip() or clean_track_query(job.filename)
-    data = await asyncio.to_thread(fetch_lrclib_sync, search_q, float(job.duration or 180.0))
+    data = await asyncio.to_thread(
+        fetch_and_sync_lyrics,
+        search_q,
+        job_dir,
+        float(job.duration or 180.0),
+    )
     if job_dir.exists():
         save_cached_lyrics(job_dir, data)
     return data
@@ -236,14 +262,82 @@ async def save_job_lyrics(job_id: str, req: LyricsSaveRequest):
     if not job:
         raise HTTPException(status_code=404, detail="Job not found.")
     job_dir = job_manager._job_dir(job_id)
-    lines, is_synced = parse_lrc(req.raw_text, float(job.duration or 180.0))
-    data = {
-        "query": req.query or clean_track_query(job.filename),
-        "source": "custom",
-        "synced": is_synced,
-        "lines": lines,
-        "raw": req.raw_text,
-    }
+    dur = float(job.duration or 180.0)
+    lines, is_synced = parse_lrc(req.raw_text, dur)
+    query = req.query or clean_track_query(job.filename)
+    if req.align_to_vocals and lines and job_dir.exists():
+        data = await asyncio.to_thread(
+            fetch_and_sync_lyrics,
+            query,
+            job_dir,
+            dur,
+            lines,
+            is_synced,
+        )
+    else:
+        data = {
+            "version": LYRICS_SCHEMA_VERSION,
+            "query": query,
+            "source": "custom",
+            "vocal_synced": False,
+            "offset_sec": 0.0,
+            "synced": is_synced,
+            "lines": lines,
+            "raw": req.raw_text,
+        }
     if job_dir.exists():
         save_cached_lyrics(job_dir, data)
     return data
+
+
+@app.post("/api/jobs/{job_id}/lyrics/sync")
+async def resync_job_lyrics(job_id: str, req: LyricsSyncRequest):
+    """Force vocal-stem alignment (align existing lyrics to vocals OR transcribe straight from voice)."""
+    job = job_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    job_dir = job_manager._job_dir(job_id)
+    dur = float(job.duration or 180.0)
+    cached = load_cached_lyrics(job_dir) or {}
+    query = (cached.get("query") or clean_track_query(job.filename)).strip()
+
+    if req.mode == "whisper_only":
+        # Force direct vocal-stem Whisper transcription (ideal for live worship medleys / ad-libs)
+        data = await asyncio.to_thread(
+            fetch_and_sync_lyrics,
+            "",
+            job_dir,
+            dur,
+            None,
+            False,
+            req.force_transcribe,
+        )
+        data["query"] = query
+    else:
+        existing_lines = cached.get("lines") if cached.get("source") == "custom" else None
+        data = await asyncio.to_thread(
+            fetch_and_sync_lyrics,
+            query,
+            job_dir,
+            dur,
+            existing_lines,
+            bool(cached.get("synced")),
+            req.force_transcribe,
+        )
+    if job_dir.exists():
+        save_cached_lyrics(job_dir, data)
+    return data
+
+
+@app.patch("/api/jobs/{job_id}/lyrics/offset")
+async def update_lyrics_offset(job_id: str, req: LyricsOffsetRequest):
+    job = job_manager.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    job_dir = job_manager._job_dir(job_id)
+    cached = load_cached_lyrics(job_dir)
+    if not cached:
+        raise HTTPException(status_code=404, detail="Lyrics not loaded yet.")
+    cached["offset_sec"] = round(max(-30.0, min(30.0, float(req.offset_sec))), 2)
+    save_cached_lyrics(job_dir, cached)
+    return cached

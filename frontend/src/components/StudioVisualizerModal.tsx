@@ -13,6 +13,8 @@ import {
   RefreshCw,
   Save,
   Search,
+  Sparkles,
+  Wand2,
   X,
 } from 'lucide-react'
 import { DRUM_PIECES, type DrumAnalysis, type DrumPiece } from '../audio/drumAnalyzer'
@@ -31,10 +33,15 @@ import type { Preset } from './StemMixer'
 
 export type VisualizerTab = 'all' | 'drums' | 'piano' | 'guitar' | 'lyrics'
 
-type LyricLine = { time: number; text: string }
+type LyricWord = { word: string; start: number; end: number }
+type LyricLine = { time: number; end?: number; text: string; words?: LyricWord[]; anchored?: boolean }
 export type LyricsPayload = {
+  version?: number
   query?: string
   source?: string
+  vocal_synced?: boolean
+  sync_confidence?: number
+  offset_sec?: number
   track_name?: string
   artist_name?: string
   synced?: boolean
@@ -311,14 +318,18 @@ export function StudioVisualizerModal({
   // Lyrics state (hydrated automatically from preloadedLyrics!)
   const [lyrics, setLyrics] = useState<LyricsPayload | null>(preloadedLyrics)
   const [lyricsLoading, setLyricsLoading] = useState(false)
+  const [lyricsSyncStatus, setLyricsSyncStatus] = useState('')
   const [lyricsQuery, setLyricsQuery] = useState(preloadedLyrics?.query || '')
+  const [syncOffset, setSyncOffset] = useState<number>(preloadedLyrics?.offset_sec || 0)
   const [editingLyrics, setEditingLyrics] = useState(false)
+  const [alignOnSave, setAlignOnSave] = useState(true)
   const [customLyricsText, setCustomLyricsText] = useState(preloadedLyrics?.raw || '')
 
   useEffect(() => {
     setLyrics(preloadedLyrics)
     if (preloadedLyrics?.query) setLyricsQuery(preloadedLyrics.query)
     if (preloadedLyrics?.raw !== undefined) setCustomLyricsText(preloadedLyrics.raw)
+    setSyncOffset(preloadedLyrics?.offset_sec || 0)
   }, [preloadedLyrics])
 
   const highwayRef = useRef<HTMLCanvasElement>(null)
@@ -369,6 +380,7 @@ export function StudioVisualizerModal({
   async function searchLyrics(refresh = true) {
     if (!jobId) return
     setLyricsLoading(true)
+    setLyricsSyncStatus('Finding & locking lyrics to vocal stem…')
     try {
       const qs = new URLSearchParams()
       if (lyricsQuery.trim()) qs.set('q', lyricsQuery.trim())
@@ -378,30 +390,85 @@ export function StudioVisualizerModal({
         const data: LyricsPayload = await res.json()
         setLyrics(data)
         onLyricsUpdated(data)
+        setSyncOffset(data.offset_sec || 0)
         setCustomLyricsText(data.raw || '')
       }
     } finally {
       setLyricsLoading(false)
+      setLyricsSyncStatus('')
     }
   }
 
-  async function saveCustomLyrics() {
+  async function resyncLyricsToVocals(mode: 'align' | 'whisper_only') {
     if (!jobId) return
     setLyricsLoading(true)
+    setLyricsSyncStatus(
+      mode === 'whisper_only'
+        ? 'Transcribing directly from isolated vocal stem…'
+        : 'Forced-aligning lyrics to isolated vocal stem…',
+    )
     try {
-      const res = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/lyrics`, {
+      const res = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/lyrics/sync`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ raw_text: customLyricsText, query: lyricsQuery }),
+        body: JSON.stringify({ mode, force_transcribe: false }),
       })
       if (res.ok) {
         const data: LyricsPayload = await res.json()
         setLyrics(data)
         onLyricsUpdated(data)
+        setSyncOffset(data.offset_sec || 0)
+        setCustomLyricsText(data.raw || '')
+      }
+    } finally {
+      setLyricsLoading(false)
+      setLyricsSyncStatus('')
+    }
+  }
+
+  async function nudgeSyncOffset(deltaOrReset: number, isReset = false) {
+    const next = isReset ? 0 : Math.round(Math.max(-30, Math.min(30, syncOffset + deltaOrReset)) * 100) / 100
+    setSyncOffset(next)
+    if (!jobId) return
+    try {
+      const res = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/lyrics/offset`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ offset_sec: next }),
+      })
+      if (res.ok) {
+        const data: LyricsPayload = await res.json()
+        setLyrics(data)
+        onLyricsUpdated(data)
+      }
+    } catch { /* ignore network hiccup */ }
+  }
+
+  async function saveCustomLyrics() {
+    if (!jobId) return
+    setLyricsLoading(true)
+    setLyricsSyncStatus(alignOnSave ? 'Aligning your lyrics to the isolated vocal stem…' : 'Saving lyrics…')
+    try {
+      const res = await fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/lyrics`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          raw_text: customLyricsText,
+          query: lyricsQuery,
+          align_to_vocals: alignOnSave,
+        }),
+      })
+      if (res.ok) {
+        const data: LyricsPayload = await res.json()
+        setLyrics(data)
+        onLyricsUpdated(data)
+        setSyncOffset(data.offset_sec || 0)
+        setCustomLyricsText(data.raw || '')
         setEditingLyrics(false)
       }
     } finally {
       setLyricsLoading(false)
+      setLyricsSyncStatus('')
     }
   }
 
@@ -580,16 +647,19 @@ export function StudioVisualizerModal({
   const nextChord = chordInfo.next
   const bassRoot = useMemo(() => (currentChord ? getBassRoot(currentChord.root) : null), [currentChord])
 
+  // Effective lyrics clock = live audio time + user syncOffset (positive offset makes lyrics appear earlier)
+  const lyricsClock = liveTime + syncOffset
+
   const activeLyricIndex = useMemo(() => {
     const lines = lyrics?.lines || []
     if (!lines.length) return -1
     let idx = -1
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].time <= liveTime + 0.15) idx = i
+      if (lines[i].time <= lyricsClock + 0.08) idx = i
       else break
     }
     return idx
-  }, [lyrics, liveTime])
+  }, [lyrics, lyricsClock])
 
   useEffect(() => {
     if (tab === 'lyrics' && activeLyricRef.current) {
@@ -898,12 +968,61 @@ export function StudioVisualizerModal({
                 />
               </div>
               <button className="btn-ghost sm-btn" onClick={() => void searchLyrics(true)} disabled={!jobId || lyricsLoading}>
-                <RefreshCw size={13} /> {lyricsLoading ? 'Searching…' : 'Find Lyrics'}
+                <RefreshCw size={13} /> {lyricsLoading ? 'Syncing…' : 'Find Lyrics'}
+              </button>
+              <button
+                className="btn-accent sm-btn"
+                onClick={() => void resyncLyricsToVocals('align')}
+                disabled={!jobId || lyricsLoading}
+                title="Forced-align official lyrics directly to this track's isolated vocal stem (fixes live concerts & MV intros)"
+              >
+                <Wand2 size={13} /> Sync to Vocals
+              </button>
+              <button
+                className="btn-ghost sm-btn"
+                onClick={() => void resyncLyricsToVocals('whisper_only')}
+                disabled={!jobId || lyricsLoading}
+                title="Transcribe lyrics word-for-word straight from the singer's voice (best for live worship medleys & covers)"
+              >
+                <Sparkles size={13} /> Voice Only
               </button>
               <button className="btn-ghost sm-btn" onClick={() => setEditingLyrics(v => !v)} disabled={!jobId}>
-                <Edit3 size={13} /> {editingLyrics ? 'Back to Karaoke' : 'Paste / Edit Lyrics'}
+                <Edit3 size={13} /> {editingLyrics ? 'Back to Karaoke' : 'Paste / Edit'}
               </button>
             </div>
+
+            {!editingLyrics && jobId && lyricLines.length > 0 && (
+              <div className="lyrics-sync-bar">
+                <div className="sync-status-pills">
+                  {lyrics?.vocal_synced ? (
+                    <span className="sync-badge good">
+                      ✨ Vocal-Stem Locked
+                      {typeof lyrics.sync_confidence === 'number'
+                        ? ` (${Math.round(lyrics.sync_confidence * 100)}% voice-anchored)`
+                        : ''}
+                    </span>
+                  ) : (
+                    <span className="sync-badge warn">
+                      ⏱ Standard Timing — click <b>Sync to Vocals</b> to lock onto this voice
+                    </span>
+                  )}
+                </div>
+                <div className="sync-offset-controls" title="Fine-tune lyric timing relative to vocals (+ makes lyrics appear earlier)">
+                  <span>Fine-Tune:</span>
+                  <button onClick={() => void nudgeSyncOffset(-0.5)}>−0.5s</button>
+                  <button onClick={() => void nudgeSyncOffset(-0.1)}>−0.1s</button>
+                  <button
+                    className={'offset-readout ' + (syncOffset !== 0 ? 'shifted' : '')}
+                    onClick={() => void nudgeSyncOffset(0, true)}
+                    title="Click to reset offset to 0.0s"
+                  >
+                    {syncOffset > 0 ? `+${syncOffset.toFixed(1)}s` : `${syncOffset.toFixed(1)}s`}
+                  </button>
+                  <button onClick={() => void nudgeSyncOffset(0.1)}>+0.1s</button>
+                  <button onClick={() => void nudgeSyncOffset(0.5)}>+0.5s</button>
+                </div>
+              </div>
+            )}
 
             {editingLyrics ? (
               <div className="drum-kit-stage" style={{ flex: 1 }}>
@@ -912,11 +1031,19 @@ export function StudioVisualizerModal({
                   className="lyrics-editor"
                   value={customLyricsText}
                   onChange={e => setCustomLyricsText(e.target.value)}
-                  placeholder="[00:12.50] First line of lyrics...&#10;Or paste plain lyrics (timestamps will auto-distribute across song duration)!"
+                  placeholder="[00:12.50] First line of lyrics...&#10;Or paste plain lyrics — we'll automatically sync every word to the isolated vocal stem!"
                 />
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-                  <button className="btn-accent sm-btn" onClick={() => void saveCustomLyrics()}>
-                    <Save size={13} /> Save Synced Lyrics
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, gap: 10 }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#cfd5e4', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={alignOnSave}
+                      onChange={e => setAlignOnSave(e.target.checked)}
+                    />
+                    Auto-sync pasted lyrics to isolated vocal stem (recommended)
+                  </label>
+                  <button className="btn-accent sm-btn" onClick={() => void saveCustomLyrics()} disabled={lyricsLoading}>
+                    <Save size={13} /> {lyricsLoading ? 'Syncing…' : 'Save & Sync Lyrics'}
                   </button>
                 </div>
               </div>
@@ -930,41 +1057,67 @@ export function StudioVisualizerModal({
                 </div>
                 <div className="lyrics-scroll">
                   {!jobId && (
-                    <div className="lyrics-empty">Load a separated song from Recent Sessions — lyrics & chords auto-load automatically!</div>
+                    <div className="lyrics-empty">Load a separated song from Recent Sessions — lyrics & chords auto-load and lock onto the vocals automatically!</div>
                   )}
                   {jobId && isFetchingLyrics && (
-                    <div className="lyrics-empty">Auto-fetching synced lyrics (LRCLIB → YouTube Captions → Cloud AI)…</div>
+                    <div className="lyrics-empty">
+                      {lyricsSyncStatus || 'Auto-fetching & locking lyrics to isolated vocal stem (Whisper Large V3 + LRCLIB)…'}
+                    </div>
                   )}
                   {jobId && !isFetchingLyrics && lyricLines.length === 0 && (
                     <div className="lyrics-empty">
-                      No lyrics found automatically for &ldquo;{lyricsQuery || trackName}&rdquo;. Try editing the search box above or click <b>Paste / Edit Lyrics</b>!
+                      No lyrics found automatically for &ldquo;{lyricsQuery || trackName}&rdquo;. Click <b>Voice Only</b> to transcribe straight from the singer&apos;s voice, or <b>Paste / Edit</b>!
                     </div>
                   )}
                   {lyricLines.map((ln, idx) => {
                     const nextTs = idx + 1 < lyricLines.length ? lyricLines[idx + 1].time : ln.time + 5
-                    const lineChords = findChordsInRange(harmonyAnalysis.segments, ln.time, Math.max(ln.time + 0.5, nextTs))
+                    const lineEnd = ln.end && ln.end > ln.time + 0.3 ? Math.min(ln.end, nextTs) : Math.min(ln.time + 4.5, nextTs)
+                    // Account for syncOffset when mapping chords onto this sung lyric window
+                    const audioStart = Math.max(0, ln.time - syncOffset)
+                    const audioEnd = Math.max(audioStart + 0.4, lineEnd - syncOffset)
+                    const lineChords = findChordsInRange(harmonyAnalysis.segments, audioStart, audioEnd)
+                    const isActiveLine = idx === activeLyricIndex
+                    const isPastLine = idx < activeLyricIndex
+
                     return (
                       <button
                         key={`${ln.time}-${idx}`}
-                        ref={idx === activeLyricIndex ? activeLyricRef : null}
-                        className={'lyric-line lyric-with-chords ' + (idx === activeLyricIndex ? 'active' : idx < activeLyricIndex ? 'past' : '')}
-                        onClick={() => { if (ready) onSeek(ln.time) }}
+                        ref={isActiveLine ? activeLyricRef : null}
+                        className={'lyric-line lyric-with-chords ' + (isActiveLine ? 'active' : isPastLine ? 'past' : '')}
+                        onClick={() => { if (ready) onSeek(Math.max(0, ln.time - syncOffset)) }}
                       >
-                        <span className="lyric-ts">{timecode(ln.time)}</span>
+                        <span className="lyric-ts">{timecode(Math.max(0, ln.time - syncOffset))}</span>
                         <div className="lyric-body">
                           {lineChords.length > 0 && (
                             <div className="lyric-chords-row">
                               {lineChords.map((c, ci) => (
                                 <span
                                   key={`${c.chord}-${ci}`}
-                                  className={'lyric-chord-badge ' + (currentChord && liveTime >= c.start && liveTime <= c.end ? 'now' : '')}
+                                  className={'lyric-chord-badge ' + (isActiveLine && liveTime >= c.start && liveTime <= c.end ? 'now' : '')}
                                 >
                                   {c.chord}
                                 </span>
                               ))}
                             </div>
                           )}
-                          <span className="lyric-txt">{ln.text}</span>
+                          <span className="lyric-txt">
+                            {isActiveLine && ln.words && ln.words.length > 0 ? (
+                              ln.words.map((w, wi) => {
+                                const sung = lyricsClock >= w.start - 0.05
+                                const singingNow = lyricsClock >= w.start - 0.05 && lyricsClock <= w.end + 0.14
+                                return (
+                                  <span
+                                    key={`${wi}-${w.start}`}
+                                    className={'karaoke-word ' + (singingNow ? 'now' : sung ? 'sung' : 'upcoming')}
+                                  >
+                                    {w.word}{' '}
+                                  </span>
+                                )
+                              })
+                            ) : (
+                              ln.text
+                            )}
+                          </span>
                         </div>
                       </button>
                     )
