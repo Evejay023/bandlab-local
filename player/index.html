@@ -70,16 +70,70 @@
     .nav-btn.panel-toggle.active { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
     .nav-btn.panel-toggle:hover { border-color: var(--accent); color: var(--accent-text); }
     .side-divider { height: 1px; background: var(--border); width: 100%; margin: 2px 0; }
-    .panel-hide-btn {
+    .panel-hide-btn, .panel-expand-btn {
       width: 24px; height: 24px; border-radius: 6px; border: 1px solid #2b303e; background: #171b24;
-      color: #8c94a8; cursor: pointer; display: grid; place-items: center; font-size: 13px; line-height: 1; flex: none;
+      color: #8c94a8; cursor: pointer; display: grid; place-items: center; font-size: 12px; line-height: 1; flex: none;
+      transition: .12s;
     }
-    .panel-hide-btn:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+    .panel-hide-btn:hover, .panel-expand-btn:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent-text); }
+    .panel-expand-btn.active { border-color: var(--accent); background: var(--accent); color: #191224; font-weight: 800; }
     .is-hidden { display: none !important; }
-    .workspace.no-left { grid-template-columns: minmax(0, 1fr); }
-    .player-stage.no-queue { grid-template-columns: minmax(0, 1fr); }
-    .center-col.theater .video-card { flex: 1; }
+    .workspace.no-left { grid-template-columns: minmax(0, 1fr) !important; }
+    .player-stage.no-queue { grid-template-columns: minmax(0, 1fr) !important; }
+    .center-col.theater .video-card { flex: 1 !important; }
     .center-col.theater .yt-wrap { max-height: 540px; flex: 1; }
+
+    /* Dynamic Drag-to-Resize Splitters (Vertical & Horizontal) */
+    body.resizing-split { user-select: none; }
+    body.resizing-split iframe { pointer-events: none; }
+    .v-splitter {
+      width: 10px; margin: 0 -4px; cursor: col-resize; position: relative; z-index: 12;
+      display: flex; align-items: center; justify-content: center; flex: none;
+    }
+    .v-splitter::after {
+      content: ""; width: 3px; height: 42px; border-radius: 4px; background: #2c3242; transition: .15s;
+    }
+    .v-splitter:hover::after, .v-splitter.dragging::after { background: var(--accent); height: 76px; box-shadow: 0 0 12px #a98bff66; }
+    .h-splitter {
+      height: 10px; margin: -4px 0; cursor: row-resize; position: relative; z-index: 12;
+      display: flex; align-items: center; justify-content: center; flex: none;
+    }
+    .h-splitter::after {
+      content: ""; height: 3px; width: 52px; border-radius: 4px; background: #2c3242; transition: .15s;
+    }
+    .h-splitter:hover::after, .h-splitter.dragging::after { background: var(--accent); width: 92px; box-shadow: 0 0 12px #a98bff66; }
+
+    /* Mini-Player Mode (keeps YouTube video live while giving 80%+ space to YT Catalog!) */
+    .video-card.mini-mode { flex: none !important; height: auto !important; padding: 10px 12px; }
+    .video-card.mini-mode .video-mini-row { display: flex; align-items: center; gap: 12px; }
+    .video-card.mini-mode .yt-wrap { width: 136px; height: 76px; max-height: 76px; aspect-ratio: 16 / 9; flex: none; }
+    .video-card.mini-mode .now-meta { margin-top: 0; flex: 1; min-width: 0; }
+    .video-card.mini-mode .controls { margin-top: 6px; }
+    .video-card.mini-mode .now-head { margin-bottom: 6px; }
+
+    /* One-Click Panel Maximize (Focus View — YouTube keeps playing smoothly underneath!) */
+    .panel-maximized {
+      position: fixed !important;
+      top: 12px; right: 14px; bottom: 12px; left: 64px;
+      z-index: 52;
+      display: flex !important; flex-direction: column !important;
+      box-shadow: 0 24px 80px #000000d6;
+      border-color: var(--accent-border) !important;
+      max-height: none !important;
+      height: auto !important;
+      overflow: hidden !important;
+    }
+    .sidebar:not(.collapsed) ~ .workspace .panel-maximized { left: 227px; }
+    .panel-maximized .saved-list, .panel-maximized .dj-results { max-height: none; flex: 1; }
+    .panel-maximized textarea { flex: 1; height: auto; min-height: 180px; }
+    .panel-maximized .yt-wrap { max-height: 62vh; flex: 1; }
+    .panel-maximized .chart-row { padding: 8px 10px; font-size: 12.5px; }
+    .panel-maximized .chart-row img { width: 42px; height: 42px; }
+    .panel-maximized .chart-meta strong { font-size: 13px; }
+    .panel-maximized .chart-meta small { font-size: 11px; }
+    .panel-maximized .artist-pill { padding: 8px 10px; font-size: 12.5px; }
+    .max-backdrop { display: none; position: fixed; inset: 0; background: #07090ec4; backdrop-filter: blur(5px); z-index: 51; }
+    .max-backdrop.show { display: block; }
     .nav-ico { font-size: 14px; flex: none; width: 18px; text-align: center; }
     .side-foot { margin-top: auto; font-size: 10px; color: var(--muted); padding: 8px 6px 0; border-top: 1px solid var(--border); }
 
@@ -94,8 +148,8 @@
 
     .workspace {
       flex: 1; min-width: 0; min-height: 0; display: grid;
-      grid-template-columns: minmax(310px, 390px) minmax(0, 1fr);
-      gap: 12px; padding: 12px 14px; max-width: 1680px; width: 100%; margin: 0 auto; overflow: hidden;
+      grid-template-columns: var(--left-w, 330px) 10px minmax(0, 1fr);
+      gap: 0; padding: 12px 14px; width: 100%; margin: 0 auto; overflow: hidden;
     }
     .col { min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding-right: 2px; }
     .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 13px; flex: none; }
@@ -156,24 +210,26 @@
     .saved-row button.del:hover { color: var(--err); }
 
     .player-stage {
-      display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, .85fr);
-      gap: 12px; flex: 1; min-height: 0; overflow: hidden;
+      display: grid; grid-template-columns: minmax(0, 1fr) 10px var(--queue-w, 320px);
+      gap: 0; flex: 1; min-height: 0; overflow: hidden;
     }
-    .video-card { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-    .center-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
+    .video-card { display: flex; flex-direction: column; flex: none; min-height: 145px; overflow: hidden; }
+    .video-mini-row { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    .video-meta-wrap { display: flex; flex-direction: column; flex: none; }
+    .center-col { display: flex; flex-direction: column; gap: 0; min-height: 0; overflow: hidden; }
     .yt-wrap {
-      width: 100%; aspect-ratio: 16 / 9; max-height: 295px;
+      width: 100%; aspect-ratio: 16 / 9; max-height: var(--video-h, 215px);
       border-radius: 10px; overflow: hidden; background: #0a0c10; border: 1px solid #282d39;
-      flex: none;
+      flex: 1 1 auto; min-height: 76px;
     }
     #ytPlayer { width: 100%; height: 100%; }
-    .now-meta { margin-top: 8px; }
-    .now-meta strong { display: block; font-size: 14px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .now-meta { margin-top: 7px; }
+    .now-meta strong { display: block; font-size: 13.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .now-meta small { color: var(--muted); font-size: 11px; }
 
     /* Charts & Top Artists Dashboard below Player */
-    .charts-card { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-    .charts-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .charts-card { flex: 1 1 260px; min-height: 220px; display: flex; flex-direction: column; overflow: hidden; }
+    .charts-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 7px; }
     .live-search-bar { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
     .live-search-bar input {
       flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 8px;
@@ -387,14 +443,17 @@
         display: flex; flex-direction: column; flex: none;
         height: auto; overflow: visible; padding: 12px 12px 24px 52px; gap: 10px;
       }
+      .v-splitter, .h-splitter { display: none !important; }
+      .panel-maximized { left: 10px !important; right: 10px !important; top: 10px !important; bottom: 10px !important; }
       .col, .center-col, .player-stage, .video-card, .charts-card, .queue-card {
         flex: none; height: auto; min-height: 0; overflow: visible;
       }
+      .center-col { gap: 10px; }
       .player-stage { display: flex; flex-direction: column; gap: 10px; order: -1; }
       .yt-wrap { max-height: 360px; }
       .controls { flex-wrap: wrap; gap: 6px; }
       .queue-list { max-height: 320px; overflow-y: auto; }
-      .charts-list { max-height: 240px; overflow-y: auto; }
+      .charts-list { max-height: 320px; overflow-y: auto; }
     }
     @media (max-width: 720px) {
       .workspace { padding: 52px 10px 24px; }
@@ -412,6 +471,7 @@
 <body>
   <button id="mobileMenuBtn" class="mobile-menu-btn" title="Open Suite Navigation">☰</button>
   <div id="sideBackdrop" class="side-backdrop"></div>
+  <div id="maxBackdrop" class="max-backdrop"></div>
   <aside id="appSidebar" class="sidebar collapsed">
     <div class="sidebar-top">
       <div class="brand">
@@ -456,8 +516,11 @@
       <button class="nav-btn panel-toggle active" data-panel="queue" title="Toggle Queue">
         <span class="nav-ico">📋</span><span class="nav-label">Queue</span>
       </button>
+      <button id="resetLayoutBtn" class="nav-btn panel-toggle" title="Reset panel sizes & layout">
+        <span class="nav-ico">↺</span><span class="nav-label">Reset Layout</span>
+      </button>
     </nav>
-    <div class="side-foot">Click panel icons to hide/show & free up space! (<b>Ctrl+B</b>)</div>
+    <div class="side-foot">Drag dividers between panels or click <b>⤢</b> to expand any card! (<b>Ctrl+B</b>)</div>
   </aside>
 
   <main id="workspaceMain" class="workspace">
@@ -469,7 +532,10 @@
             <div class="kicker">01 / SMART LINEUP & IMAGE OCR</div>
             <h2 style="margin:0">Type, paste, or drop a setlist photo</h2>
           </div>
-          <button class="panel-hide-btn" data-hide-panel="lineup" title="Hide Smart Lineup (restore from sidebar)">−</button>
+          <div style="display:flex;gap:4px;align-items:center">
+            <button class="panel-expand-btn" data-expand-panel="panelLineup" title="Expand / Restore Smart Lineup">⤢</button>
+            <button class="panel-hide-btn" data-hide-panel="lineup" title="Hide Smart Lineup (restore from sidebar)">−</button>
+          </div>
         </div>
         <div id="ocrDrop" class="ocr-drop" title="Drop a screenshot/photo of a song list, click to browse, or press Ctrl+V anywhere">
           <span>📷 <strong>Drop / Paste (Ctrl+V) image</strong> with song list to auto-extract</span>
@@ -500,6 +566,7 @@
           </div>
           <div style="display:flex;gap:5px;align-items:center">
             <button id="autoDjToggle" class="btn sm" title="Automatically queue AI DJ picks when your queue finishes">✨ Auto-DJ: OFF</button>
+            <button class="panel-expand-btn" data-expand-panel="panelDj" title="Expand / Restore AI DJ">⤢</button>
             <button class="panel-hide-btn" data-hide-panel="dj" title="Hide AI DJ (restore from sidebar)">−</button>
           </div>
         </div>
@@ -527,6 +594,7 @@
           </div>
           <div style="display:flex;gap:5px;align-items:center">
             <button id="saveSetlistBtn" class="btn sm">Save Current</button>
+            <button class="panel-expand-btn" data-expand-panel="panelSetlists" title="Expand / Restore Saved Setlists">⤢</button>
             <button class="panel-hide-btn" data-hide-panel="setlists" title="Hide Saved Setlists (restore from sidebar)">−</button>
           </div>
         </div>
@@ -536,9 +604,11 @@
       </section>
     </div>
 
+    <div id="vSplitLeft" class="v-splitter" title="Drag left/right to resize panel"></div>
+
     <div id="playerStage" class="player-stage">
       <div id="centerCol" class="center-col">
-        <section class="card video-card">
+        <section id="panelVideo" class="card video-card">
           <div class="now-head">
             <div>
               <div class="kicker">04 / OFFICIAL YOUTUBE AUTO-PLAYER</div>
@@ -547,30 +617,39 @@
             <div class="status-pills">
               <span id="playerStatusPill" class="status-pill"><span class="dot"></span>Ready</span>
               <span id="dlStatusPill" class="status-pill" style="display:none"><span class="dot"></span></span>
+              <button id="miniVideoBtn" class="panel-expand-btn" title="Compact Mini-Video Mode (gives max space to YouTube Catalog)">▁</button>
+              <button class="panel-expand-btn" data-expand-panel="panelVideo" title="Expand / Restore Video Player">⤢</button>
             </div>
           </div>
-          <div class="yt-wrap"><div id="ytPlayer"></div></div>
-          <div class="now-meta">
-            <strong id="nowTitle">Ready — drop a setlist screenshot or pick a chart song!</strong>
-            <small id="nowChannel">Plays automatically track-by-track using your browser's YouTube session (zero ads with YT Premium).</small>
-          </div>
-          <div class="controls">
-            <button id="prevBtn" class="btn sm">⏮ Prev</button>
-            <button id="toggleBtn" class="btn sm primary" style="flex:0 1 115px">⏯ Play / Pause</button>
-            <button id="nextBtn" class="btn sm">Next ⏭</button>
-            <button id="shuffleBtn" class="btn sm">🔀 Shuffle</button>
-            <button id="repeatBtn" class="btn sm active">🔁 Repeat All</button>
+          <div class="video-mini-row">
+            <div class="yt-wrap"><div id="ytPlayer"></div></div>
+            <div class="video-meta-wrap">
+              <div class="now-meta">
+                <strong id="nowTitle">Ready — drop a setlist screenshot or pick a chart song!</strong>
+                <small id="nowChannel">Plays automatically track-by-track using your browser's YouTube session (zero ads with YT Premium).</small>
+              </div>
+              <div class="controls">
+                <button id="prevBtn" class="btn sm">⏮ Prev</button>
+                <button id="toggleBtn" class="btn sm primary" style="flex:0 1 115px">⏯ Play / Pause</button>
+                <button id="nextBtn" class="btn sm">Next ⏭</button>
+                <button id="shuffleBtn" class="btn sm">🔀 Shuffle</button>
+                <button id="repeatBtn" class="btn sm active">🔁 Repeat All</button>
+              </div>
+            </div>
           </div>
         </section>
+
+        <div id="hSplitCenter" class="h-splitter" title="Drag up/down to resize YouTube Player vs Catalog"></div>
 
         <!-- 06: Live Charts & Top Artists + In-App YouTube Artist Search -->
         <section id="panelCatalog" class="card charts-card">
           <div class="charts-bar">
-            <div style="display:flex;align-items:center;gap:8px">
+            <div style="display:flex;align-items:center;gap:6px">
               <div>
                 <div class="kicker">06 / YOUTUBE CATALOG · TOP CHARTS & ARTISTS</div>
                 <h2 id="chartsHeading" style="margin:0;font-size:14px">Top Songs & Artists</h2>
               </div>
+              <button class="panel-expand-btn" data-expand-panel="panelCatalog" title="Expand YouTube Catalog Full-Screen (Esc to restore)">⤢</button>
               <button class="panel-hide-btn" data-hide-panel="catalog" title="Hide YT Catalog (Theater Mode — restore from sidebar)">−</button>
             </div>
             <div class="charts-tabs" id="chartPlatformTabs">
@@ -613,6 +692,8 @@
         </section>
       </div>
 
+      <div id="vSplitQueue" class="v-splitter" title="Drag left/right to resize Queue"></div>
+
       <section id="panelQueue" class="card queue-card">
         <div class="queue-head">
           <div>
@@ -622,6 +703,7 @@
           <div style="display:flex;gap:5px;align-items:center">
             <button id="dlAllBtn" class="btn sm active" title="Send all queued tracks to Media Downloader (:5175) -> Desktop\Music">⬇ Download All</button>
             <button id="clearQueueBtn" class="btn sm">Clear</button>
+            <button class="panel-expand-btn" data-expand-panel="panelQueue" title="Expand / Restore Queue">⤢</button>
             <button class="panel-hide-btn" data-hide-panel="queue" title="Hide Queue (restore from sidebar)">−</button>
           </div>
         </div>
@@ -778,11 +860,115 @@
         });
         const anyLeft = Boolean(panelState.lineup || panelState.dj || panelState.setlists);
         $('leftCol').classList.toggle('is-hidden', !anyLeft);
+        $('vSplitLeft').classList.toggle('is-hidden', !anyLeft);
         $('workspaceMain').classList.toggle('no-left', !anyLeft);
+        $('vSplitQueue').classList.toggle('is-hidden', !panelState.queue);
         $('playerStage').classList.toggle('no-queue', !panelState.queue);
+        $('hSplitCenter').classList.toggle('is-hidden', !panelState.catalog);
         $('centerCol').classList.toggle('theater', !panelState.catalog);
         try { localStorage.setItem(PANELS_KEY, JSON.stringify(panelState)); } catch { /* ignore */ }
       }
+
+      // Dynamic Drag-to-Resize Splitters + Mini-Player + One-Click Maximize (persisted in localStorage)
+      const LAYOUT_KEY = 'bandlab_player_layout_v1';
+      let layout = { leftW: 330, queueW: 320, videoH: 215, miniVideo: false };
+      try {
+        const savedL = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null');
+        if (savedL && typeof savedL === 'object') layout = { ...layout, ...savedL };
+      } catch { /* ignore */ }
+
+      function applyLayout() {
+        const ws = $('workspaceMain');
+        const ps = $('playerStage');
+        const cc = $('centerCol');
+        ws.style.setProperty('--left-w', `${Math.max(220, Math.min(540, layout.leftW))}px`);
+        ps.style.setProperty('--queue-w', `${Math.max(220, Math.min(540, layout.queueW))}px`);
+        cc.style.setProperty('--video-h', `${Math.max(96, Math.min(480, layout.videoH))}px`);
+        $('panelVideo').classList.toggle('mini-mode', Boolean(layout.miniVideo));
+        $('miniVideoBtn').classList.toggle('active', Boolean(layout.miniVideo));
+        $('miniVideoBtn').textContent = layout.miniVideo ? '▢' : '▁';
+        $('miniVideoBtn').title = layout.miniVideo ? 'Restore normal video size' : 'Compact Mini-Video Mode (gives max space to YouTube Catalog)';
+        try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch { /* ignore */ }
+      }
+
+      function wireSplitter(handleEl, axis, onMove) {
+        if (!handleEl) return;
+        const startDrag = (startX, startY) => {
+          const snap = { ...layout };
+          handleEl.classList.add('dragging');
+          document.body.classList.add('resizing-split');
+          const move = (ev) => {
+            const pt = ev.touches ? ev.touches[0] : ev;
+            onMove(pt.clientX - startX, pt.clientY - startY, snap);
+            applyLayout();
+          };
+          const up = () => {
+            handleEl.classList.remove('dragging');
+            document.body.classList.remove('resizing-split');
+            window.removeEventListener('mousemove', move);
+            window.removeEventListener('mouseup', up);
+            window.removeEventListener('touchmove', move);
+            window.removeEventListener('touchend', up);
+          };
+          window.addEventListener('mousemove', move);
+          window.addEventListener('mouseup', up);
+          window.addEventListener('touchmove', move, { passive: true });
+          window.addEventListener('touchend', up);
+        };
+        handleEl.addEventListener('mousedown', e => { e.preventDefault(); startDrag(e.clientX, e.clientY); });
+        handleEl.addEventListener('touchstart', e => { if (e.touches[0]) startDrag(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+      }
+
+      wireSplitter($('vSplitLeft'), 'x', (dx, _dy, snap) => { layout.leftW = Math.max(220, Math.min(540, snap.leftW + dx)); });
+      wireSplitter($('vSplitQueue'), 'x', (dx, _dy, snap) => { layout.queueW = Math.max(220, Math.min(540, snap.queueW - dx)); });
+      wireSplitter($('hSplitCenter'), 'y', (_dx, dy, snap) => {
+        layout.miniVideo = false;
+        layout.videoH = Math.max(96, Math.min(480, snap.videoH + dy));
+      });
+
+      $('miniVideoBtn').addEventListener('click', () => {
+        layout.miniVideo = !layout.miniVideo;
+        applyLayout();
+      });
+
+      // One-Click Panel Expand / Maximize (Focus Mode)
+      let maximizedId = null;
+      function setMaximized(panelId) {
+        if (maximizedId) {
+          const prev = $(maximizedId);
+          if (prev) prev.classList.remove('panel-maximized');
+          document.querySelectorAll(`button[data-expand-panel="${maximizedId}"]`).forEach(b => {
+            b.classList.remove('active');
+            b.textContent = '⤢';
+          });
+        }
+        maximizedId = (maximizedId === panelId) ? null : panelId;
+        $('maxBackdrop').classList.toggle('show', Boolean(maximizedId));
+        if (maximizedId) {
+          const el = $(maximizedId);
+          if (el) el.classList.add('panel-maximized');
+          document.querySelectorAll(`button[data-expand-panel="${maximizedId}"]`).forEach(b => {
+            b.classList.add('active');
+            b.textContent = '⤡';
+          });
+        }
+      }
+
+      document.querySelectorAll('button[data-expand-panel]').forEach(btn => {
+        btn.addEventListener('click', () => setMaximized(btn.dataset.expandPanel));
+      });
+      $('maxBackdrop').addEventListener('click', () => setMaximized(null));
+      window.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && maximizedId) setMaximized(null);
+      });
+
+      $('resetLayoutBtn').addEventListener('click', () => {
+        setMaximized(null);
+        panelState = { lineup: true, dj: true, setlists: true, catalog: true, queue: true };
+        layout = { leftW: 330, queueW: 320, videoH: 215, miniVideo: false };
+        applyPanelVisibility();
+        applyLayout();
+      });
 
       $('panelTogglesNav').addEventListener('click', e => {
         const btn = e.target.closest('button[data-panel]');
@@ -795,12 +981,14 @@
       document.querySelectorAll('button[data-hide-panel]').forEach(btn => {
         btn.addEventListener('click', () => {
           const key = btn.dataset.hidePanel;
+          if (maximizedId && panelMap[key]?.id === maximizedId) setMaximized(null);
           panelState[key] = false;
           applyPanelVisibility();
         });
       });
 
       applyPanelVisibility();
+      applyLayout();
     })();
     let queue = [];
     let currentIndex = -1;

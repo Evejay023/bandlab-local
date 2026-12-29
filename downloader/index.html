@@ -108,14 +108,20 @@
     .workspace {
       flex: 1; min-height: 0;
       display: grid;
-      grid-template-columns: minmax(0, 1.15fr) minmax(340px, .85fr);
-      gap: 16px;
+      grid-template-columns: minmax(340px, var(--dl-left, 56%)) 10px minmax(300px, 1fr);
+      gap: 0;
       padding: 16px 22px;
-      max-width: 1480px;
+      max-width: 1580px;
       width: 100%;
       margin: 0 auto;
       overflow: hidden;
     }
+    .v-splitter {
+      width: 10px; margin: 0 -2px; cursor: col-resize; display: flex; align-items: center; justify-content: center;
+    }
+    .v-splitter::after { content: ""; width: 3px; height: 48px; border-radius: 4px; background: #2c3242; transition: .15s; }
+    .v-splitter:hover::after, .v-splitter.dragging::after { background: var(--accent); height: 84px; }
+    body.resizing-split { user-select: none; }
     .col { min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding-right: 2px; }
 
     .card {
@@ -215,6 +221,7 @@
         grid-template-columns: 1fr; flex: none; height: auto;
         overflow: visible; padding: 12px 12px 24px 52px; gap: 12px;
       }
+      .v-splitter { display: none; }
       .col { overflow: visible; flex: none; }
       .queue-list { max-height: 420px; overflow-y: auto; }
     }
@@ -263,7 +270,7 @@
     <div class="side-foot">Tip: Press <b>Ctrl+B</b> to toggle sidebar</div>
   </aside>
 
-  <main class="workspace">
+  <main id="dlWorkspace" class="workspace">
     <div class="col">
       <section class="card">
         <div class="card-head">
@@ -383,6 +390,8 @@
       </section>
     </div>
 
+    <div id="dlSplit" class="v-splitter" title="Drag left/right to resize columns (double-click to reset)"></div>
+
     <div class="col">
       <section class="card" style="flex:1;display:flex;flex-direction:column;min-height:0">
         <div class="card-head">
@@ -452,6 +461,37 @@
           }
         }
       });
+
+      // Dynamic resizable column splitter (persisted in localStorage)
+      const ws = document.getElementById('dlWorkspace');
+      const sp = document.getElementById('dlSplit');
+      const savedPct = parseFloat(localStorage.getItem('bandlab_dl_split') || '56');
+      if (ws && !isNaN(savedPct)) ws.style.setProperty('--dl-left', `${Math.max(30, Math.min(72, savedPct))}%`);
+      if (ws && sp) {
+        sp.addEventListener('dblclick', () => {
+          ws.style.setProperty('--dl-left', '56%');
+          localStorage.setItem('bandlab_dl_split', '56');
+        });
+        sp.addEventListener('mousedown', e => {
+          e.preventDefault();
+          sp.classList.add('dragging');
+          document.body.classList.add('resizing-split');
+          const rect = ws.getBoundingClientRect();
+          const move = ev => {
+            const pct = Math.max(30, Math.min(72, ((ev.clientX - rect.left) / rect.width) * 100));
+            ws.style.setProperty('--dl-left', `${pct.toFixed(1)}%`);
+            localStorage.setItem('bandlab_dl_split', pct.toFixed(1));
+          };
+          const up = () => {
+            sp.classList.remove('dragging');
+            document.body.classList.remove('resizing-split');
+            window.removeEventListener('mousemove', move);
+            window.removeEventListener('mouseup', up);
+          };
+          window.addEventListener('mousemove', move);
+          window.addEventListener('mouseup', up);
+        });
+      }
     })();
 
     const state = {
