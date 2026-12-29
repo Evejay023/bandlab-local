@@ -305,6 +305,15 @@
         </div>
 
         <div class="field">
+          <label>Download Engine</label>
+          <div class="segmented" id="engineGroup">
+            <button class="seg-btn active" data-val="auto">Auto (PyTube → yt-dlp)</button>
+            <button class="seg-btn" data-val="pytube">PyTube (YouTube Fast)</button>
+            <button class="seg-btn" data-val="ytdlp">yt-dlp (Cross-Platform)</button>
+          </div>
+        </div>
+
+        <div class="field">
           <label>Type</label>
           <div class="segmented" id="typeGroup">
             <button class="seg-btn active" data-val="audio">Audio (Music)</button>
@@ -446,6 +455,7 @@
     })();
 
     const state = {
+      engine: 'auto',
       media_type: 'audio',
       audio_format: 'mp3',
       audio_bitrate: '320',
@@ -470,6 +480,7 @@
       });
     }
 
+    wireSegmented('engineGroup', 'engine');
     wireSegmented('typeGroup', 'media_type', v => {
       $('audioOptions').style.display = v === 'audio' ? '' : 'none';
       $('videoOptions').style.display = v === 'video' ? '' : 'none';
@@ -561,14 +572,15 @@
         const res = await fetch('/api/inspect', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url }),
+          body: JSON.stringify({ url, engine: state.engine }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Could not inspect URL');
         $('prevThumb').src = data.thumbnail || '';
         $('prevTitle').textContent = data.title;
         const maxH = data.video_heights?.length ? ` · Max ${data.video_heights[0]}p` : '';
-        $('prevMeta').textContent = `${data.uploader || 'Unknown'} · ${fmtDur(data.duration)}${maxH}`;
+        const eng = data.engine_used ? ` · via ${data.engine_used}` : '';
+        $('prevMeta').textContent = `${data.uploader || 'Unknown'} · ${fmtDur(data.duration)}${maxH}${eng}`;
         $('previewBox').style.display = 'flex';
       } catch (e) {
         showErr(e.message);
@@ -728,7 +740,7 @@
             </div>
             <div class="bar ${j.status}"><i style="width:${Math.round(j.progress)}%"></i></div>
             <div class="job-sub">
-              <span>${j.quality_label} · ${Math.round(j.progress)}%</span>
+              <span>${j.engine_used ? j.engine_used + ' · ' : ''}${j.quality_label} · ${Math.round(j.progress)}%</span>
               <span>${j.error ? j.error : (j.speed ? j.speed + (j.eta ? ' · ETA ' + j.eta : '') : j.save_dir)}</span>
             </div>
           </div>
