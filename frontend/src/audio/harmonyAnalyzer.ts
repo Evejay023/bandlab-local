@@ -1,7 +1,21 @@
 import type { StemName } from './StemAudioEngine'
 
 export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const
-export type ChordQuality = 'maj' | 'min' | '7'
+export const NOTE_NAMES_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] as const
+const FLAT_MAJOR_ROOTS = new Set([1, 3, 5, 6, 8, 10])
+const FLAT_MINOR_ROOTS = new Set([0, 2, 3, 5, 7, 10])
+
+export type ChordQuality = 'maj' | 'min' | '7' | 'maj7' | 'm7' | 'sus4' | 'dim'
+
+export function shouldUseFlats(keyRoot: number, keyMode: 'Major' | 'Minor'): boolean {
+  const r = ((keyRoot % 12) + 12) % 12
+  return keyMode === 'Minor' ? FLAT_MINOR_ROOTS.has(r) : FLAT_MAJOR_ROOTS.has(r)
+}
+
+export function noteLabel(pc: number, useFlats = false): string {
+  const idx = ((pc % 12) + 12) % 12
+  return (useFlats ? NOTE_NAMES_FLAT : NOTE_NAMES)[idx]
+}
 
 export type ChordSegment = {
   chord: string
@@ -15,10 +29,11 @@ export type ChordSegment = {
 export type InstrumentGroup = 'vocals' | 'drums' | 'bass' | 'guitar' | 'piano' | 'other'
 
 export type HarmonyAnalysis = {
-  mode: 'cqt_viterbi' | 'isolated' | 'demo'
+  mode: 'nnls_viterbi_v2' | 'cqt_viterbi' | 'isolated' | 'demo'
   key: string
   keyRoot: number
   keyMode: 'Major' | 'Minor'
+  useFlats?: boolean
   bpm?: number
   tuningCents?: number
   duration: number
@@ -32,6 +47,7 @@ export type BackendAnalysisResponse = {
   key: string
   keyRoot: number
   keyMode: 'Major' | 'Minor'
+  useFlats?: boolean
   bpm: number
   tuningCents?: number
   duration: number
@@ -52,42 +68,64 @@ const CHORD_INTERVALS: Record<ChordQuality, number[]> = {
   maj: [0, 4, 7],
   min: [0, 3, 7],
   '7': [0, 4, 7, 10],
+  maj7: [0, 4, 7, 11],
+  m7: [0, 3, 7, 10],
+  sus4: [0, 5, 7],
+  dim: [0, 3, 6],
 }
 
-export function formatChord(root: number, quality: ChordQuality): string {
-  const n = NOTE_NAMES[((root % 12) + 12) % 12]
+export function formatChord(root: number, quality: ChordQuality, useFlats = false): string {
+  const n = noteLabel(root, useFlats)
+  if (quality === 'maj') return n
   if (quality === 'min') return `${n}m`
-  if (quality === '7') return `${n}7`
-  return n
+  return `${n}${quality}`
 }
 
 // Standard musician guitar chord voicings (open shapes + movable E/A-shape barres)
 const OPEN_VOICINGS: Record<string, GuitarVoicing> = {
-  C:   { frets: [-1, 3, 2, 0, 1, 0], baseFret: 1 },
-  Cm:  { frets: [-1, 3, 5, 5, 4, 3], baseFret: 3, barre: 3 },
-  C7:  { frets: [-1, 3, 2, 3, 1, 0], baseFret: 1 },
-  D:   { frets: [-1, -1, 0, 2, 3, 2], baseFret: 1 },
-  Dm:  { frets: [-1, -1, 0, 2, 3, 1], baseFret: 1 },
-  D7:  { frets: [-1, -1, 0, 2, 1, 2], baseFret: 1 },
-  E:   { frets: [0, 2, 2, 1, 0, 0], baseFret: 1 },
-  Em:  { frets: [0, 2, 2, 0, 0, 0], baseFret: 1 },
-  E7:  { frets: [0, 2, 0, 1, 0, 0], baseFret: 1 },
-  F:   { frets: [1, 3, 3, 2, 1, 1], baseFret: 1, barre: 1 },
-  Fm:  { frets: [1, 3, 3, 1, 1, 1], baseFret: 1, barre: 1 },
-  F7:  { frets: [1, 3, 1, 2, 1, 1], baseFret: 1, barre: 1 },
-  G:   { frets: [3, 2, 0, 0, 0, 3], baseFret: 1 },
-  Gm:  { frets: [3, 5, 5, 3, 3, 3], baseFret: 3, barre: 3 },
-  G7:  { frets: [3, 2, 0, 0, 0, 1], baseFret: 1 },
-  A:   { frets: [-1, 0, 2, 2, 2, 0], baseFret: 1 },
-  Am:  { frets: [-1, 0, 2, 2, 1, 0], baseFret: 1 },
-  A7:  { frets: [-1, 0, 2, 0, 2, 0], baseFret: 1 },
-  B:   { frets: [-1, 2, 4, 4, 4, 2], baseFret: 2, barre: 2 },
-  Bm:  { frets: [-1, 2, 4, 4, 3, 2], baseFret: 2, barre: 2 },
-  B7:  { frets: [-1, 2, 1, 2, 0, 2], baseFret: 1 },
+  C:     { frets: [-1, 3, 2, 0, 1, 0], baseFret: 1 },
+  Cm:    { frets: [-1, 3, 5, 5, 4, 3], baseFret: 3, barre: 3 },
+  C7:    { frets: [-1, 3, 2, 3, 1, 0], baseFret: 1 },
+  Cmaj7: { frets: [-1, 3, 2, 0, 0, 0], baseFret: 1 },
+  Cm7:   { frets: [-1, 3, 5, 3, 4, 3], baseFret: 3, barre: 3 },
+  Csus4: { frets: [-1, 3, 3, 0, 1, 1], baseFret: 1 },
+  D:     { frets: [-1, -1, 0, 2, 3, 2], baseFret: 1 },
+  Dm:    { frets: [-1, -1, 0, 2, 3, 1], baseFret: 1 },
+  D7:    { frets: [-1, -1, 0, 2, 1, 2], baseFret: 1 },
+  Dmaj7: { frets: [-1, -1, 0, 2, 2, 2], baseFret: 1 },
+  Dm7:   { frets: [-1, -1, 0, 2, 1, 1], baseFret: 1 },
+  Dsus4: { frets: [-1, -1, 0, 2, 3, 3], baseFret: 1 },
+  E:     { frets: [0, 2, 2, 1, 0, 0], baseFret: 1 },
+  Em:    { frets: [0, 2, 2, 0, 0, 0], baseFret: 1 },
+  E7:    { frets: [0, 2, 0, 1, 0, 0], baseFret: 1 },
+  Emaj7: { frets: [0, 2, 1, 1, 0, 0], baseFret: 1 },
+  Em7:   { frets: [0, 2, 0, 0, 0, 0], baseFret: 1 },
+  Esus4: { frets: [0, 2, 2, 2, 0, 0], baseFret: 1 },
+  F:     { frets: [1, 3, 3, 2, 1, 1], baseFret: 1, barre: 1 },
+  Fm:    { frets: [1, 3, 3, 1, 1, 1], baseFret: 1, barre: 1 },
+  F7:    { frets: [1, 3, 1, 2, 1, 1], baseFret: 1, barre: 1 },
+  Fmaj7: { frets: [-1, -1, 3, 2, 1, 0], baseFret: 1 },
+  Fm7:   { frets: [1, 3, 1, 1, 1, 1], baseFret: 1, barre: 1 },
+  G:     { frets: [3, 2, 0, 0, 0, 3], baseFret: 1 },
+  Gm:    { frets: [3, 5, 5, 3, 3, 3], baseFret: 3, barre: 3 },
+  G7:    { frets: [3, 2, 0, 0, 0, 1], baseFret: 1 },
+  Gmaj7: { frets: [3, 2, 0, 0, 0, 2], baseFret: 1 },
+  Gm7:   { frets: [3, 5, 3, 3, 3, 3], baseFret: 3, barre: 3 },
+  Gsus4: { frets: [3, 3, 0, 0, 1, 3], baseFret: 1 },
+  A:     { frets: [-1, 0, 2, 2, 2, 0], baseFret: 1 },
+  Am:    { frets: [-1, 0, 2, 2, 1, 0], baseFret: 1 },
+  A7:    { frets: [-1, 0, 2, 0, 2, 0], baseFret: 1 },
+  Amaj7: { frets: [-1, 0, 2, 1, 2, 0], baseFret: 1 },
+  Am7:   { frets: [-1, 0, 2, 0, 1, 0], baseFret: 1 },
+  Asus4: { frets: [-1, 0, 2, 2, 3, 0], baseFret: 1 },
+  B:     { frets: [-1, 2, 4, 4, 4, 2], baseFret: 2, barre: 2 },
+  Bm:    { frets: [-1, 2, 4, 4, 3, 2], baseFret: 2, barre: 2 },
+  B7:    { frets: [-1, 2, 1, 2, 0, 2], baseFret: 1 },
+  Bm7:   { frets: [-1, 2, 4, 2, 3, 2], baseFret: 2, barre: 2 },
 }
 
 export function getGuitarVoicing(root: number, quality: ChordQuality): GuitarVoicing {
-  const name = formatChord(root, quality)
+  const name = formatChord(root, quality, false)
   if (OPEN_VOICINGS[name]) return OPEN_VOICINGS[name]
   // Movable E-shape barre from Low E (E = pitch class 4)
   const fret = ((root - 4) + 12) % 12 || 12
@@ -96,6 +134,18 @@ export function getGuitarVoicing(root: number, quality: ChordQuality): GuitarVoi
   }
   if (quality === '7') {
     return { frets: [fret, fret + 2, fret, fret + 1, fret, fret], baseFret: fret, barre: fret }
+  }
+  if (quality === 'maj7') {
+    return { frets: [fret, -1, fret + 1, fret + 1, fret, -1], baseFret: fret }
+  }
+  if (quality === 'm7') {
+    return { frets: [fret, fret + 2, fret, fret, fret, fret], baseFret: fret, barre: fret }
+  }
+  if (quality === 'sus4') {
+    return { frets: [fret, fret + 2, fret + 2, fret + 2, fret, fret], baseFret: fret, barre: fret }
+  }
+  if (quality === 'dim') {
+    return { frets: [-1, -1, fret, fret + 1, fret, fret + 1], baseFret: fret }
   }
   return { frets: [fret, fret + 2, fret + 2, fret + 1, fret, fret], baseFret: fret, barre: fret }
 }
@@ -418,13 +468,14 @@ export function transposeHarmony(analysis: HarmonyAnalysis, semitones: number): 
   const shift = ((Math.round(semitones) % 12) + 12) % 12
   if (shift === 0) return analysis
   const newKeyRoot = (analysis.keyRoot + shift) % 12
-  const newKey = `${NOTE_NAMES[newKeyRoot]} ${analysis.keyMode}`
+  const useFlats = shouldUseFlats(newKeyRoot, analysis.keyMode)
+  const newKey = `${noteLabel(newKeyRoot, useFlats)} ${analysis.keyMode}`
   const segments = analysis.segments.map(seg => {
     const newRoot = (seg.root + shift) % 12
     return {
       ...seg,
       root: newRoot,
-      chord: formatChord(newRoot, seg.quality),
+      chord: formatChord(newRoot, seg.quality, useFlats),
       pitchClasses: seg.pitchClasses.map(pc => (pc + shift) % 12),
     }
   })
@@ -432,18 +483,23 @@ export function transposeHarmony(analysis: HarmonyAnalysis, semitones: number): 
     ...analysis,
     key: newKey,
     keyRoot: newKeyRoot,
+    useFlats,
     segments,
   }
 }
 
 export function mergeBackendAnalysis(base: HarmonyAnalysis, backend: BackendAnalysisResponse): HarmonyAnalysis {
   if (!backend || !Array.isArray(backend.segments) || !backend.segments.length) return base
+  const keyMode = backend.keyMode === 'Minor' ? 'Minor' : 'Major'
+  const keyRoot = typeof backend.keyRoot === 'number' ? backend.keyRoot : base.keyRoot
+  const useFlats = typeof backend.useFlats === 'boolean' ? backend.useFlats : shouldUseFlats(keyRoot, keyMode)
   return {
     ...base,
-    mode: 'cqt_viterbi',
+    mode: backend.mode === 'nnls_viterbi_v2' ? 'nnls_viterbi_v2' : 'cqt_viterbi',
     key: backend.key || base.key,
-    keyRoot: typeof backend.keyRoot === 'number' ? backend.keyRoot : base.keyRoot,
-    keyMode: backend.keyMode === 'Minor' ? 'Minor' : 'Major',
+    keyRoot,
+    keyMode,
+    useFlats,
     bpm: typeof backend.bpm === 'number' && backend.bpm > 30 ? backend.bpm : base.bpm,
     tuningCents: backend.tuningCents,
     segments: backend.segments,

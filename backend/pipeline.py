@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from models import ExportRequest, JobModel, JobResponse, StemInfo
-from analyzer import analyze_job_harmony_sync, load_cached_analysis
+from analyzer import ANALYSIS_MODE_VERSION, analyze_job_harmony_sync, load_cached_analysis
 from lyrics import (
     LYRICS_SCHEMA_VERSION,
     clean_track_query,
@@ -445,7 +445,7 @@ class JobManager:
         async with self._get_analysis_lock(job_id):
             if not refresh:
                 cached = load_cached_analysis(job_dir)
-                if cached is not None and cached.get("mode") == "cqt_viterbi":
+                if cached is not None and cached.get("mode") == ANALYSIS_MODE_VERSION:
                     return cached
             return await asyncio.to_thread(
                 analyze_job_harmony_sync, job_dir, stems_dir, float(job.duration or 0.0)
@@ -496,7 +496,7 @@ class JobManager:
                 await asyncio.sleep(2.0)
             try:
                 cached_an = load_cached_analysis(job_dir)
-                if cached_an is None or cached_an.get("mode") != "cqt_viterbi":
+                if cached_an is None or cached_an.get("mode") != ANALYSIS_MODE_VERSION:
                     await self.ensure_analysis(job.job_id)
             except Exception:
                 pass

@@ -24,6 +24,8 @@ import {
   findChordsInRange,
   getBassRoot,
   getGuitarVoicing,
+  noteLabel,
+  shouldUseFlats,
   type ChordSegment,
   type HarmonyAnalysis,
   type InstrumentGroup,
@@ -695,7 +697,13 @@ export function StudioVisualizerModal({
               <strong>Studio Visualizer Package</strong>
               <small>
                 {trackName || 'Demo Groove — Load any separated song for live Key, Chords, Drums & Lyrics'}
-                {harmonyAnalysis.mode === 'cqt_viterbi' ? ' · ✨ Studio CQT+Viterbi Chords' : analyzingBackend ? ' · Analyzing CQT chords…' : ''}
+                {harmonyAnalysis.mode === 'nnls_viterbi_v2'
+                  ? ' · ✨ Studio NNLS+Bass Chords'
+                  : harmonyAnalysis.mode === 'cqt_viterbi'
+                    ? ' · ✨ Studio CQT+Viterbi Chords'
+                    : analyzingBackend
+                      ? ' · Analyzing studio chords…'
+                      : ''}
               </small>
             </div>
           </div>
@@ -711,8 +719,10 @@ export function StudioVisualizerModal({
                 disabled={!ready}
                 onChange={e => selectTargetKeyRoot(Number(e.target.value))}
               >
-                {NOTE_NAMES.map((n, idx) => (
-                  <option key={n} value={idx}>{n} {harmonyAnalysis.keyMode}</option>
+                {NOTE_NAMES.map((_, idx) => (
+                  <option key={idx} value={idx}>
+                    {noteLabel(idx, shouldUseFlats(idx, harmonyAnalysis.keyMode))} {harmonyAnalysis.keyMode}
+                  </option>
                 ))}
               </select>
               <button disabled={!ready || transpose >= 6} onClick={() => onTransposeChange(transpose + 1)} aria-label="Transpose up">+</button>
