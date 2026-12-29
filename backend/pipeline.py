@@ -579,6 +579,9 @@ class JobManager:
         filter_parts: list[str] = []
         mix_labels: list[str] = []
 
+        drum_stems = {"drums", "kick", "snare", "hihat", "toms", "ride", "crash"}
+        pitch_ratio = 2.0 ** (req.transpose_semitones / 12.0)
+
         for idx, stem_cfg in enumerate(active_stems):
             stem_path = self.get_stem_path(job_id, f"{stem_cfg.name}.wav")
             if not stem_path:
@@ -587,7 +590,15 @@ class JobManager:
                 ["-ss", f"{req.start_sec:.3f}", "-to", f"{req.end_sec:.3f}", "-i", str(stem_path)]
             )
             label = f"a{idx}"
-            filter_parts.append(f"[{idx}:a]volume={stem_cfg.volume:.3f}[{label}]")
+            should_shift = req.transpose_semitones != 0 and not (
+                req.keep_drums_natural and stem_cfg.name in drum_stems
+            )
+            if should_shift:
+                filter_parts.append(
+                    f"[{idx}:a]volume={stem_cfg.volume:.3f},rubberband=pitch={pitch_ratio:.6f}:tempo=1.0[{label}]"
+                )
+            else:
+                filter_parts.append(f"[{idx}:a]volume={stem_cfg.volume:.3f}[{label}]")
             mix_labels.append(f"[{label}]")
 
         if len(mix_labels) == 1:

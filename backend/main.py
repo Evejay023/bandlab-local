@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel
 
+from analyzer import analyze_job_harmony_sync, load_cached_analysis
 from library import add_folder_config, remove_folder_config, scan_library, validate_library_file
 from lyrics import clean_track_query, fetch_lrclib_sync, load_cached_lyrics, parse_lrc, save_cached_lyrics
 from models import (
@@ -197,6 +198,20 @@ class LyricsSaveRequest(BaseModel):
     query: str | None = None
 
 
+@app.get("/api/jobs/{job_id}/analysis")
+async def get_job_analysis(job_id: str, refresh: bool = False):
+    job = job_manager.get_job(job_id)
+    if not job or job.status != "done":
+        raise HTTPException(status_code=404, detail="Completed job not found.")
+    job_dir = job_manager._job_dir(job_id)
+    if not refresh:
+        cached = load_cached_analysis(job_dir)
+        if cached is not None and cached.get("mode") == "cqt_viterbi":
+            return cached
+    stems_dir = job_dir / "stems"
+    return await asyncio.to_thread(analyze_job_harmony_sync, job_dir, stems_dir, float(job.duration or 0.0))
+
+
 @app.get("/api/jobs/{job_id}/lyrics")
 async def get_job_lyrics(job_id: str, q: str | None = None, refresh: bool = False):
     job = job_manager.get_job(job_id)
@@ -205,7 +220,8 @@ async def get_job_lyrics(job_id: str, q: str | None = None, refresh: bool = Fals
     job_dir = job_manager._job_dir(job_id)
     if not refresh and not q:
         cached = load_cached_lyrics(job_dir)
-        if cached is not None:
+        # Re-attempt automatically if an older cache only had empty "not_found"
+        if cached is not None and (cached.get("lines") or cached.get("source") == "custom"):
             return cached
     search_q = (q or "").strip() or clean_track_query(job.filename)
     data = await asyncio.to_thread(fetch_lrclib_sync, search_q, float(job.duration or 180.0))

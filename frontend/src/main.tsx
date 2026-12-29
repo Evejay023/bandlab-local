@@ -41,9 +41,16 @@ import { TransportBar } from './components/TransportBar'
 import { CustomizePanel } from './components/CustomizePanel'
 import { ImportModelModal, type PendingImport } from './components/ImportModelModal'
 import { GuidedTourOverlay, HelpGuideModal, TOUR_STEPS } from './components/HelpGuideModal'
-import { StudioVisualizerModal } from './components/StudioVisualizerModal'
+import { StudioVisualizerModal, type LyricsPayload } from './components/StudioVisualizerModal'
 import { analyzeDrums, buildDemoDrumAnalysis, type DrumAnalysis } from './audio/drumAnalyzer'
-import { analyzeHarmony, buildDemoHarmonyAnalysis, type HarmonyAnalysis } from './audio/harmonyAnalyzer'
+import {
+  analyzeHarmony,
+  buildDemoHarmonyAnalysis,
+  mergeBackendAnalysis,
+  transposeHarmony,
+  type BackendAnalysisResponse,
+  type HarmonyAnalysis,
+} from './audio/harmonyAnalyzer'
 import './style.css'
 
 const defaults = (names: StemName[]): StemControl[] => names.map(name => ({ name, muted: false, solo: false, volume: 1 }))
@@ -82,6 +89,10 @@ function App() {
   const [drumVizOpen, setDrumVizOpen] = useState(false)
   const [drumAnalysis, setDrumAnalysis] = useState<DrumAnalysis>(() => buildDemoDrumAnalysis())
   const [harmonyAnalysis, setHarmonyAnalysis] = useState<HarmonyAnalysis>(() => buildDemoHarmonyAnalysis())
+  const [analyzingBackend, setAnalyzingBackend] = useState(false)
+  const [preloadedLyrics, setPreloadedLyrics] = useState<LyricsPayload | null>(null)
+  const [lyricsLoadingExternal, setLyricsLoadingExternal] = useState(false)
+  const [transpose, setTranspose] = useState(0)
   const [pendingImports, setPendingImports] = useState<PendingImport[]>([])
   const [selectedLibraryPaths, setSelectedLibraryPaths] = useState<string[]>([])
   const [submittingImport, setSubmittingImport] = useState(false)
@@ -410,7 +421,7 @@ function App() {
     try {
       const res = await fetch(API_URL + '/api/jobs/' + encodeURIComponent(job.job_id) + '/export', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ start_sec: region[0], end_sec: region[1], format, stems })
+        body: JSON.stringify({ start_sec: region[0], end_sec: region[1], format, stems, transpose_semitones: transpose })
       })
       if (!res.ok) throw new Error('Export failed (' + res.status + ')')
       const url = URL.createObjectURL(await res.blob())
@@ -485,17 +496,61 @@ function App() {
     '--accent-ink': activeTheme.ink,
   } as React.CSSProperties
 
+  // Reset transpose when switching songs
   useEffect(() => {
-    if (!drumVizOpen) return
-    if (ready && engine.current && duration > 0) {
-      const getter = (name: StemName) => engine.current?.getBuffer(name)
-      setDrumAnalysis(analyzeDrums(getter, duration))
-      setHarmonyAnalysis(analyzeHarmony(getter, duration))
-    } else {
+    setTranspose(0)
+    void engine.current?.setTranspose(0)
+    setPreloadedLyrics(null)
+  }, [job?.job_id])
+
+  // Auto-analyze Drums + High-Accuracy Backend CQT+Viterbi Chords/Key + Auto-Fetch Lyrics as soon as ANY song loads!
+  useEffect(() => {
+    if (!ready || !engine.current || !duration || !job?.job_id) {
       setDrumAnalysis(buildDemoDrumAnalysis())
       setHarmonyAnalysis(buildDemoHarmonyAnalysis())
+      setPreloadedLyrics(null)
+      return
     }
-  }, [drumVizOpen, ready, duration, job?.job_id])
+    const getter = (name: StemName) => engine.current?.getBuffer(name)
+    const localDrums = analyzeDrums(getter, duration)
+    const localHarmony = analyzeHarmony(getter, duration)
+    setDrumAnalysis(localDrums)
+    setHarmonyAnalysis(localHarmony)
+
+    const ctrl = new AbortController()
+    setAnalyzingBackend(true)
+    fetch(`${API_URL}/api/jobs/${encodeURIComponent(job.job_id)}/analysis`, { signal: ctrl.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then((backendData: BackendAnalysisResponse | null) => {
+        if (backendData && backendData.segments?.length) {
+          setHarmonyAnalysis(prev => mergeBackendAnalysis(prev, backendData))
+        }
+      })
+      .catch(() => { /* fallback to local harmony */ })
+      .finally(() => setAnalyzingBackend(false))
+
+    setLyricsLoadingExternal(true)
+    fetch(`${API_URL}/api/jobs/${encodeURIComponent(job.job_id)}/lyrics`, { signal: ctrl.signal })
+      .then(r => (r.ok ? r.json() : null))
+      .then((data: LyricsPayload | null) => {
+        if (data) setPreloadedLyrics(data)
+      })
+      .catch(() => { /* ignore */ })
+      .finally(() => setLyricsLoadingExternal(false))
+
+    return () => ctrl.abort()
+  }, [ready, duration, job?.job_id])
+
+  const transposedHarmony = useMemo(
+    () => transposeHarmony(harmonyAnalysis, transpose),
+    [harmonyAnalysis, transpose]
+  )
+
+  function handleTranspose(nextSt: number) {
+    const clamped = Math.max(-6, Math.min(6, Math.round(nextSt)))
+    setTranspose(clamped)
+    void engine.current?.setTranspose(clamped)
+  }
 
   return (
     <div
@@ -768,6 +823,8 @@ function App() {
                 playing={playing}
                 looping={looping}
                 rate={rate}
+                transpose={transpose}
+                detectedKey={transposedHarmony.key}
                 position={position}
                 duration={duration}
                 exporting={exporting}
@@ -775,6 +832,7 @@ function App() {
                 onLoop={toggleLoop}
                 onSeek={seek}
                 onRate={n => { setRate(n); void engine.current?.setRate(n) }}
+                onTranspose={handleTranspose}
                 onExport={() => void exportMix()}
               />
             </div>
@@ -849,15 +907,22 @@ function App() {
         jobId={job?.job_id || null}
         trackName={job?.filename || ''}
         drumAnalysis={drumAnalysis}
-        harmonyAnalysis={harmonyAnalysis}
+        harmonyAnalysis={transposedHarmony}
+        originalKeyRoot={harmonyAnalysis.keyRoot}
+        analyzingBackend={analyzingBackend}
+        preloadedLyrics={preloadedLyrics}
+        lyricsLoadingExternal={lyricsLoadingExternal}
+        onLyricsUpdated={setPreloadedLyrics}
         ready={ready}
         playing={playing}
         playbackRate={rate}
+        transpose={transpose}
         activePreset={preset}
         getTime={() => engine.current?.currentTime ?? position}
         onSeek={seek}
         onTogglePlay={() => void togglePlay()}
         onRateChange={r => { setRate(r); void engine.current?.setRate(r) }}
+        onTransposeChange={handleTranspose}
         onApplyPreset={applyPreset}
       />
     </div>

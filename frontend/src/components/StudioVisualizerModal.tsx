@@ -19,6 +19,7 @@ import { DRUM_PIECES, type DrumAnalysis, type DrumPiece } from '../audio/drumAna
 import {
   NOTE_NAMES,
   findChordAtTime,
+  findChordsInRange,
   getBassRoot,
   getGuitarVoicing,
   type ChordSegment,
@@ -31,7 +32,7 @@ import type { Preset } from './StemMixer'
 export type VisualizerTab = 'all' | 'drums' | 'piano' | 'guitar' | 'lyrics'
 
 type LyricLine = { time: number; text: string }
-type LyricsPayload = {
+export type LyricsPayload = {
   query?: string
   source?: string
   track_name?: string
@@ -49,14 +50,21 @@ type Props = {
   trackName: string
   drumAnalysis: DrumAnalysis
   harmonyAnalysis: HarmonyAnalysis
+  originalKeyRoot: number
+  analyzingBackend: boolean
+  preloadedLyrics: LyricsPayload | null
+  lyricsLoadingExternal: boolean
+  onLyricsUpdated: (data: LyricsPayload) => void
   ready: boolean
   playing: boolean
   playbackRate: number
+  transpose: number
   activePreset: Preset | null
   getTime: () => number
   onSeek: (sec: number) => void
   onTogglePlay: () => void
   onRateChange: (r: number) => void
+  onTransposeChange: (st: number) => void
   onApplyPreset: (p: Preset) => void
 }
 
@@ -279,26 +287,39 @@ export function StudioVisualizerModal({
   trackName,
   drumAnalysis,
   harmonyAnalysis,
+  originalKeyRoot,
+  analyzingBackend,
+  preloadedLyrics,
+  lyricsLoadingExternal,
+  onLyricsUpdated,
   ready,
   playing,
   playbackRate,
+  transpose,
   activePreset,
   getTime,
   onSeek,
   onTogglePlay,
   onRateChange,
+  onTransposeChange,
   onApplyPreset,
 }: Props) {
   const [tab, setTab] = useState<VisualizerTab>(initialTab)
   const [demoRunning, setDemoRunning] = useState(true)
   const [liveTime, setLiveTime] = useState(0)
 
-  // Lyrics state
-  const [lyrics, setLyrics] = useState<LyricsPayload | null>(null)
+  // Lyrics state (hydrated automatically from preloadedLyrics!)
+  const [lyrics, setLyrics] = useState<LyricsPayload | null>(preloadedLyrics)
   const [lyricsLoading, setLyricsLoading] = useState(false)
-  const [lyricsQuery, setLyricsQuery] = useState('')
+  const [lyricsQuery, setLyricsQuery] = useState(preloadedLyrics?.query || '')
   const [editingLyrics, setEditingLyrics] = useState(false)
-  const [customLyricsText, setCustomLyricsText] = useState('')
+  const [customLyricsText, setCustomLyricsText] = useState(preloadedLyrics?.raw || '')
+
+  useEffect(() => {
+    setLyrics(preloadedLyrics)
+    if (preloadedLyrics?.query) setLyricsQuery(preloadedLyrics.query)
+    if (preloadedLyrics?.raw !== undefined) setCustomLyricsText(preloadedLyrics.raw)
+  }, [preloadedLyrics])
 
   const highwayRef = useRef<HTMLCanvasElement>(null)
   const padRefs = useRef<Partial<Record<DrumPiece, SVGGElement | null>>>({})
@@ -325,12 +346,9 @@ export function StudioVisualizerModal({
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
 
-  // Fetch synced lyrics automatically when modal opens for a real job
+  // Auto-fetch lyrics if modal opens and preloadedLyrics not yet fetched
   useEffect(() => {
-    if (!open || !jobId) {
-      setLyrics(null)
-      return
-    }
+    if (!open || !jobId || preloadedLyrics || lyricsLoadingExternal) return
     const ctrl = new AbortController()
     setLyricsLoading(true)
     fetch(`${API_URL}/api/jobs/${encodeURIComponent(jobId)}/lyrics`, { signal: ctrl.signal })
@@ -338,6 +356,7 @@ export function StudioVisualizerModal({
       .then((data: LyricsPayload | null) => {
         if (data) {
           setLyrics(data)
+          onLyricsUpdated(data)
           setLyricsQuery(data.query || '')
           setCustomLyricsText(data.raw || '')
         }
@@ -345,7 +364,7 @@ export function StudioVisualizerModal({
       .catch(() => { /* aborted or offline */ })
       .finally(() => setLyricsLoading(false))
     return () => ctrl.abort()
-  }, [open, jobId])
+  }, [open, jobId, preloadedLyrics, lyricsLoadingExternal, onLyricsUpdated])
 
   async function searchLyrics(refresh = true) {
     if (!jobId) return
@@ -358,6 +377,7 @@ export function StudioVisualizerModal({
       if (res.ok) {
         const data: LyricsPayload = await res.json()
         setLyrics(data)
+        onLyricsUpdated(data)
         setCustomLyricsText(data.raw || '')
       }
     } finally {
@@ -377,6 +397,7 @@ export function StudioVisualizerModal({
       if (res.ok) {
         const data: LyricsPayload = await res.json()
         setLyrics(data)
+        onLyricsUpdated(data)
         setEditingLyrics(false)
       }
     } finally {
@@ -578,11 +599,18 @@ export function StudioVisualizerModal({
 
   if (!open) return null
 
-  const effectiveBpm = Math.round(drumAnalysis.bpm * playbackRate)
+  const effectiveBpm = Math.round((harmonyAnalysis.bpm || drumAnalysis.bpm) * playbackRate)
   const isDemo = drumAnalysis.mode === 'demo' || !ready
   const lyricLines = lyrics?.lines || []
+  const isFetchingLyrics = lyricsLoading || lyricsLoadingExternal
   const currentLyric = activeLyricIndex >= 0 ? lyricLines[activeLyricIndex]?.text : ''
   const nextLyric = activeLyricIndex + 1 < lyricLines.length ? lyricLines[activeLyricIndex + 1]?.text : ''
+
+  function selectTargetKeyRoot(targetRoot: number) {
+    let diff = ((targetRoot - originalKeyRoot) % 12 + 12) % 12
+    if (diff > 6) diff -= 12
+    onTransposeChange(diff)
+  }
 
   return (
     <div className="modal-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
@@ -595,14 +623,32 @@ export function StudioVisualizerModal({
               <strong>Studio Visualizer Package</strong>
               <small>
                 {trackName || 'Demo Groove — Load any separated song for live Key, Chords, Drums & Lyrics'}
+                {harmonyAnalysis.mode === 'cqt_viterbi' ? ' · ✨ Studio CQT+Viterbi Chords' : analyzingBackend ? ' · Analyzing CQT chords…' : ''}
               </small>
             </div>
           </div>
 
           <div className="drum-viz-controls">
-            <div className="key-pill" title="Detected Musical Key (Krumhansl-Schmuckler)">
+            {/* Dynamic Live Key & Whole-Song Transpose Control */}
+            <div className={'key-pill transpose-box ' + (transpose !== 0 ? 'shifted' : '')} title="Transpose entire song live (Audio + All Chords + Lyrics!) — Drums stay natural">
               <span>KEY</span>
-              <strong>{harmonyAnalysis.key}</strong>
+              <button disabled={!ready || transpose <= -6} onClick={() => onTransposeChange(transpose - 1)} aria-label="Transpose down">−</button>
+              <select
+                aria-label="Select song key"
+                value={harmonyAnalysis.keyRoot}
+                disabled={!ready}
+                onChange={e => selectTargetKeyRoot(Number(e.target.value))}
+              >
+                {NOTE_NAMES.map((n, idx) => (
+                  <option key={n} value={idx}>{n} {harmonyAnalysis.keyMode}</option>
+                ))}
+              </select>
+              <button disabled={!ready || transpose >= 6} onClick={() => onTransposeChange(transpose + 1)} aria-label="Transpose up">+</button>
+              {transpose !== 0 && (
+                <button className="reset-st" onClick={() => onTransposeChange(0)} title="Reset to original key">
+                  {transpose > 0 ? `+${transpose}` : transpose} ↺
+                </button>
+              )}
             </div>
 
             <div className="bpm-pill" title="Detected song tempo × playback speed">
@@ -877,32 +923,52 @@ export function StudioVisualizerModal({
             ) : (
               <div className="drum-kit-stage lyrics-stage" style={{ flex: 1 }}>
                 <div className="stage-label">
-                  LIVE KARAOKE LYRICS {lyrics?.synced ? '· TIME-SYNCED' : lyrics?.lines?.length ? '· ESTIMATED TIMING' : ''}
-                  {lyrics?.artist_name ? ` · ${lyrics.artist_name}` : ''}
+                  LIVE CHORDS-OVER-LYRICS SHEET · KEY: {harmonyAnalysis.key}
+                  {transpose !== 0 ? ` (${transpose > 0 ? '+' : ''}${transpose} ST)` : ''}
+                  {lyrics?.synced ? ' · TIME-SYNCED' : lyrics?.lines?.length ? ' · AUTO-TIMED' : ''}
+                  {lyrics?.source ? ` · ${lyrics.source}` : ''}
                 </div>
                 <div className="lyrics-scroll">
                   {!jobId && (
-                    <div className="lyrics-empty">Load a separated song from Recent Sessions to auto-fetch synced lyrics!</div>
+                    <div className="lyrics-empty">Load a separated song from Recent Sessions — lyrics & chords auto-load automatically!</div>
                   )}
-                  {jobId && lyricsLoading && (
-                    <div className="lyrics-empty">Fetching synced lyrics from LRCLIB…</div>
+                  {jobId && isFetchingLyrics && (
+                    <div className="lyrics-empty">Auto-fetching synced lyrics (LRCLIB → YouTube Captions → Cloud AI)…</div>
                   )}
-                  {jobId && !lyricsLoading && lyricLines.length === 0 && (
+                  {jobId && !isFetchingLyrics && lyricLines.length === 0 && (
                     <div className="lyrics-empty">
-                      No lyrics found for &ldquo;{lyricsQuery || trackName}&rdquo;. Try editing the search box above or click <b>Paste / Edit Lyrics</b>!
+                      No lyrics found automatically for &ldquo;{lyricsQuery || trackName}&rdquo;. Try editing the search box above or click <b>Paste / Edit Lyrics</b>!
                     </div>
                   )}
-                  {lyricLines.map((ln, idx) => (
-                    <button
-                      key={`${ln.time}-${idx}`}
-                      ref={idx === activeLyricIndex ? activeLyricRef : null}
-                      className={'lyric-line ' + (idx === activeLyricIndex ? 'active' : idx < activeLyricIndex ? 'past' : '')}
-                      onClick={() => { if (ready) onSeek(ln.time) }}
-                    >
-                      <span className="lyric-ts">{timecode(ln.time)}</span>
-                      <span className="lyric-txt">{ln.text}</span>
-                    </button>
-                  ))}
+                  {lyricLines.map((ln, idx) => {
+                    const nextTs = idx + 1 < lyricLines.length ? lyricLines[idx + 1].time : ln.time + 5
+                    const lineChords = findChordsInRange(harmonyAnalysis.segments, ln.time, Math.max(ln.time + 0.5, nextTs))
+                    return (
+                      <button
+                        key={`${ln.time}-${idx}`}
+                        ref={idx === activeLyricIndex ? activeLyricRef : null}
+                        className={'lyric-line lyric-with-chords ' + (idx === activeLyricIndex ? 'active' : idx < activeLyricIndex ? 'past' : '')}
+                        onClick={() => { if (ready) onSeek(ln.time) }}
+                      >
+                        <span className="lyric-ts">{timecode(ln.time)}</span>
+                        <div className="lyric-body">
+                          {lineChords.length > 0 && (
+                            <div className="lyric-chords-row">
+                              {lineChords.map((c, ci) => (
+                                <span
+                                  key={`${c.chord}-${ci}`}
+                                  className={'lyric-chord-badge ' + (currentChord && liveTime >= c.start && liveTime <= c.end ? 'now' : '')}
+                                >
+                                  {c.chord}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <span className="lyric-txt">{ln.text}</span>
+                        </div>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             )}

@@ -18,8 +18,14 @@ export type StemControl = { name: StemName; muted: boolean; solo: boolean; volum
 export type StemSource = { name: StemName; url: string }
 type Track = { buffer: AudioBuffer; gain: GainNode; source?: AudioBufferSourceNode }
 
+const DRUM_STEMS = new Set<StemName>(['drums', 'kick', 'snare', 'hihat', 'toms', 'ride', 'crash'])
+
 export class StemAudioEngine {
   private ctx = new AudioContext()
+  private harmonicBus: GainNode
+  private drumsBus: GainNode
+  private pitchNode: AudioWorkletNode | null = null
+  private workletReady: Promise<void> | null = null
   private tracks = new Map<StemName, Track>()
   private anchorTime = 0
   private anchorPosition = 0
@@ -30,7 +36,39 @@ export class StemAudioEngine {
   trimEnd = 0
   isLooping = false
   playbackRate = 1
+  transposeSemitones = 0
   peaks = new Map<StemName, Float32Array>()
+
+  constructor() {
+    this.harmonicBus = this.ctx.createGain()
+    this.drumsBus = this.ctx.createGain()
+    this.harmonicBus.connect(this.ctx.destination)
+    this.drumsBus.connect(this.ctx.destination)
+    this.initPitchWorklet()
+  }
+
+  private initPitchWorklet() {
+    if (!this.ctx.audioWorklet) return
+    this.workletReady = this.ctx.audioWorklet
+      .addModule('/pitch-shift-worklet.js')
+      .then(() => {
+        const node = new AudioWorkletNode(this.ctx, 'pitch-shift-processor', {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [2],
+        })
+        this.harmonicBus.disconnect()
+        this.harmonicBus.connect(node)
+        node.connect(this.ctx.destination)
+        this.pitchNode = node
+        const param = node.parameters.get('semitones')
+        if (param) param.setValueAtTime(this.transposeSemitones, this.ctx.currentTime)
+      })
+      .catch(() => {
+        // Fallback safely to direct destination if AudioWorklet unavailable
+        this.pitchNode = null
+      })
+  }
 
   async load(stems: StemSource[], baseUrl: string, signal?: AbortSignal) {
     const decoded = await Promise.all(stems.map(async stem => {
@@ -51,7 +89,7 @@ export class StemAudioEngine {
     this.isLooping = false
     for (const { name, buffer } of decoded) {
       const gain = this.ctx.createGain()
-      gain.connect(this.ctx.destination)
+      gain.connect(DRUM_STEMS.has(name) ? this.drumsBus : this.harmonicBus)
       gain.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015)
       this.tracks.set(name, { buffer, gain })
       const count = 1200
@@ -155,6 +193,17 @@ export class StemAudioEngine {
       this.tracks.forEach(t => t.source?.playbackRate.setValueAtTime(this.playbackRate, this.anchorTime))
     } else this.position = p
   }
+  async setTranspose(semitones: number) {
+    const clamped = Math.max(-12, Math.min(12, Math.round(semitones)))
+    this.transposeSemitones = clamped
+    if (this.workletReady) {
+      try { await this.workletReady } catch { /* ignore */ }
+    }
+    const param = this.pitchNode?.parameters.get('semitones')
+    if (param) {
+      param.setTargetAtTime(clamped, this.ctx.currentTime, 0.02)
+    }
+  }
   setMix(controls: StemControl[]) {
     const anySolo = controls.some(c => c.solo)
     for (const c of controls) {
@@ -162,5 +211,13 @@ export class StemAudioEngine {
       this.tracks.get(c.name)?.gain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.015)
     }
   }
-  dispose() { this.pause(); this.tracks.forEach(t => t.gain.disconnect()); this.tracks.clear(); void this.ctx.close() }
+  dispose() {
+    this.pause()
+    this.tracks.forEach(t => t.gain.disconnect())
+    this.tracks.clear()
+    this.harmonicBus.disconnect()
+    this.drumsBus.disconnect()
+    this.pitchNode?.disconnect()
+    void this.ctx.close()
+  }
 }

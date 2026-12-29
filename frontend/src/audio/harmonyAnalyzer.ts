@@ -15,14 +15,27 @@ export type ChordSegment = {
 export type InstrumentGroup = 'vocals' | 'drums' | 'bass' | 'guitar' | 'piano' | 'other'
 
 export type HarmonyAnalysis = {
-  mode: 'isolated' | 'demo'
+  mode: 'cqt_viterbi' | 'isolated' | 'demo'
   key: string
   keyRoot: number
   keyMode: 'Major' | 'Minor'
+  bpm?: number
+  tuningCents?: number
   duration: number
   frameRate: number
   segments: ChordSegment[]
   instrumentEnvelopes: Record<InstrumentGroup, Float32Array>
+}
+
+export type BackendAnalysisResponse = {
+  mode: string
+  key: string
+  keyRoot: number
+  keyMode: 'Major' | 'Minor'
+  bpm: number
+  tuningCents?: number
+  duration: number
+  segments: ChordSegment[]
 }
 
 export type GuitarVoicing = {
@@ -399,4 +412,59 @@ export function findChordAtTime(segments: ChordSegment[], time: number): { curre
     }
   }
   return { current: segments[0], next: segments[1] || null, index: 0 }
+}
+
+export function transposeHarmony(analysis: HarmonyAnalysis, semitones: number): HarmonyAnalysis {
+  const shift = ((Math.round(semitones) % 12) + 12) % 12
+  if (shift === 0) return analysis
+  const newKeyRoot = (analysis.keyRoot + shift) % 12
+  const newKey = `${NOTE_NAMES[newKeyRoot]} ${analysis.keyMode}`
+  const segments = analysis.segments.map(seg => {
+    const newRoot = (seg.root + shift) % 12
+    return {
+      ...seg,
+      root: newRoot,
+      chord: formatChord(newRoot, seg.quality),
+      pitchClasses: seg.pitchClasses.map(pc => (pc + shift) % 12),
+    }
+  })
+  return {
+    ...analysis,
+    key: newKey,
+    keyRoot: newKeyRoot,
+    segments,
+  }
+}
+
+export function mergeBackendAnalysis(base: HarmonyAnalysis, backend: BackendAnalysisResponse): HarmonyAnalysis {
+  if (!backend || !Array.isArray(backend.segments) || !backend.segments.length) return base
+  return {
+    ...base,
+    mode: 'cqt_viterbi',
+    key: backend.key || base.key,
+    keyRoot: typeof backend.keyRoot === 'number' ? backend.keyRoot : base.keyRoot,
+    keyMode: backend.keyMode === 'Minor' ? 'Minor' : 'Major',
+    bpm: typeof backend.bpm === 'number' && backend.bpm > 30 ? backend.bpm : base.bpm,
+    tuningCents: backend.tuningCents,
+    segments: backend.segments,
+  }
+}
+
+export function findChordsInRange(segments: ChordSegment[], start: number, end: number): ChordSegment[] {
+  if (!segments.length) return []
+  const result: ChordSegment[] = []
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i]
+    if (s.end <= start) continue
+    if (s.start >= end) break
+    if (!result.length || result[result.length - 1].chord !== s.chord) {
+      result.push(s)
+    }
+    if (result.length >= 4) break
+  }
+  if (!result.length) {
+    const cur = findChordAtTime(segments, start).current
+    if (cur) result.push(cur)
+  }
+  return result
 }

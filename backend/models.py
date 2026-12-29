@@ -41,6 +41,8 @@ class ExportRequest(BaseModel):
     end_sec: float = Field(gt=0.0)
     format: Literal["mp3", "wav"] = "mp3"
     stems: list[ExportStemConfig] = Field(min_length=1)
+    transpose_semitones: int = Field(ge=-12, le=12, default=0)
+    keep_drums_natural: bool = True
 
 
 class HealthResponse(BaseModel):
