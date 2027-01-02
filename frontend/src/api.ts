@@ -11,6 +11,7 @@ export type Job = {
   filename: string
   model: Model
   duration?: number
+  created_at?: number
   stems?: StemSource[]
   error?: string | null
 }

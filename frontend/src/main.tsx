@@ -85,6 +85,15 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
     try { return localStorage.getItem('bandlab_sidebar_open') !== '0' } catch { return true }
   })
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const n = Number(localStorage.getItem('bandlab_sidebar_width'))
+      return Number.isFinite(n) && n >= 235 && n <= 540 ? n : 268
+    } catch { return 268 }
+  })
+  const [resizingSidebar, setResizingSidebar] = useState(false)
+  const [libraryDateFilter, setLibraryDateFilter] = useState<'all' | 'today' | '7d'>('all')
+  const [librarySort, setLibrarySort] = useState<'newest' | 'az' | 'za'>('newest')
   const [customizeOpen, setCustomizeOpen] = useState(false)
   const [drumVizOpen, setDrumVizOpen] = useState(false)
   const [drumAnalysis, setDrumAnalysis] = useState<DrumAnalysis>(() => buildDemoDrumAnalysis())
@@ -149,6 +158,29 @@ function App() {
   useEffect(() => {
     try { localStorage.setItem('bandlab_sidebar_open', sidebarOpen ? '1' : '0') } catch { /* ignore */ }
   }, [sidebarOpen])
+
+  useEffect(() => {
+    try { localStorage.setItem('bandlab_sidebar_width', String(Math.round(sidebarWidth))) } catch { /* ignore */ }
+  }, [sidebarWidth])
+
+  function startSidebarResize(e: React.MouseEvent) {
+    if (!sidebarOpen) return
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = sidebarWidth
+    setResizingSidebar(true)
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.max(235, Math.min(540, startW + (ev.clientX - startX)))
+      setSidebarWidth(next)
+    }
+    const onUp = () => {
+      setResizingSidebar(false)
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -496,6 +528,29 @@ function App() {
   const completedJobs = useMemo(() => jobs.filter(j => j.status === 'done'), [jobs])
   const q = libraryQuery.trim().toLowerCase()
 
+  const matchesDateFilter = useCallback((epochSec?: number) => {
+    if (libraryDateFilter === 'all') return true
+    if (!epochSec) return false
+    const now = new Date()
+    if (libraryDateFilter === 'today') {
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000
+      return epochSec >= startOfToday
+    }
+    // 7 days
+    return epochSec >= (now.getTime() / 1000) - 7 * 86400
+  }, [libraryDateFilter])
+
+  const filteredCompletedJobs = useMemo(() => {
+    const list = completedJobs.filter(j =>
+      (!q || j.filename.toLowerCase().includes(q)) && matchesDateFilter(j.created_at)
+    )
+    return [...list].sort((a, b) => {
+      if (librarySort === 'az') return a.filename.localeCompare(b.filename, undefined, { sensitivity: 'base' })
+      if (librarySort === 'za') return b.filename.localeCompare(a.filename, undefined, { sensitivity: 'base' })
+      return (b.created_at || 0) - (a.created_at || 0)
+    })
+  }, [completedJobs, q, matchesDateFilter, librarySort])
+
   const themeStyle = {
     '--accent': activeTheme.accent,
     '--accent-soft': activeTheme.soft,
@@ -669,7 +724,11 @@ function App() {
       className={'app-shell ' + (sidebarOpen ? 'sidebar-open ' : 'sidebar-collapsed ') + (prefs.density === 'compact' ? 'density-compact' : '')}
       style={themeStyle}
     >
-      <aside className={'sidebar ' + (sidebarOpen ? '' : 'hidden-bar')} data-tour="sidebar">
+      <aside
+        className={'sidebar ' + (sidebarOpen ? '' : 'hidden-bar ') + (resizingSidebar ? 'resizing' : '')}
+        style={sidebarOpen ? { width: `${sidebarWidth}px` } : undefined}
+        data-tour="sidebar"
+      >
         <div className="brand">
           <div className="brand-mark"><AudioLines size={22} /></div>
           <div className="brand-copy">
@@ -706,9 +765,44 @@ function App() {
             value={libraryQuery}
             onChange={e => setLibraryQuery(e.target.value)}
           />
+          {libraryQuery && (
+            <button aria-label="Clear filter" title="Clear search" onClick={() => setLibraryQuery('')}>
+              <X size={12} />
+            </button>
+          )}
           <button aria-label="Refresh library" title="Rescan folders & sessions" onClick={() => void refresh()}>
             <RefreshCw size={13} />
           </button>
+        </div>
+
+        <div className="library-filters" role="group" aria-label="Filter and sort songs">
+          <div className="filter-pills">
+            {([
+              ['all', 'All'],
+              ['today', 'Today'],
+              ['7d', '7D'],
+            ] as const).map(([val, label]) => (
+              <button
+                key={val}
+                className={'filter-pill ' + (libraryDateFilter === val ? 'active' : '')}
+                onClick={() => setLibraryDateFilter(val)}
+                title={val === 'today' ? 'Only songs added today' : val === '7d' ? 'Songs added in the last 7 days' : 'Show all songs'}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <select
+            className="filter-sort-select"
+            aria-label="Sort songs"
+            value={librarySort}
+            onChange={e => setLibrarySort(e.target.value as 'newest' | 'az' | 'za')}
+            title="Sort songs by Recent Add or Name"
+          >
+            <option value="newest">Recent Add</option>
+            <option value="az">Name A–Z</option>
+            <option value="za">Name Z–A</option>
+          </select>
         </div>
 
         {selectedLibraryPaths.length > 0 && (
@@ -728,13 +822,12 @@ function App() {
             <button className="acc-header" onClick={() => toggleSection('recent')}>
               {openSections.recent ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               <span>RECENT SESSIONS</span>
-              <em className="acc-badge">{completedJobs.length}</em>
+              <em className="acc-badge">{filteredCompletedJobs.length}</em>
             </button>
             {openSections.recent && (
               <div className="acc-body">
-                {completedJobs
-                  .filter(j => !q || j.filename.toLowerCase().includes(q))
-                  .slice(0, 20)
+                {filteredCompletedJobs
+                  .slice(0, 30)
                   .map(j => (
                     <div
                       className={'recent-row ' + (job?.job_id === j.job_id ? 'current' : '')}
@@ -759,8 +852,11 @@ function App() {
                       </button>
                     </div>
                   ))}
-                {completedJobs.length === 0 && (
-                  <div className="empty-recent"><FolderOpen size={14} /><span>No sessions yet</span></div>
+                {filteredCompletedJobs.length === 0 && (
+                  <div className="empty-recent">
+                    <FolderOpen size={14} />
+                    <span>{completedJobs.length === 0 ? 'No sessions yet' : 'No matching sessions'}</span>
+                  </div>
                 )}
               </div>
             )}
@@ -769,7 +865,13 @@ function App() {
           {/* Auto-Scanned Local Folders Accordions */}
           {libraryFolders.map(folder => {
             const isOpen = !!openSections[folder.id]
-            const filtered = folder.files.filter(f => !q || f.name.toLowerCase().includes(q))
+            const filtered = folder.files
+              .filter(f => (!q || f.name.toLowerCase().includes(q)) && matchesDateFilter(f.modified))
+              .sort((a, b) => {
+                if (librarySort === 'az') return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+                if (librarySort === 'za') return b.name.localeCompare(a.name, undefined, { sensitivity: 'base' })
+                return (b.modified || 0) - (a.modified || 0)
+              })
             return (
               <div className="acc-section" key={folder.id}>
                 <button className="acc-header" onClick={() => toggleSection(folder.id)} title={folder.path}>
@@ -835,6 +937,17 @@ function App() {
           </div>
         </div>
       </aside>
+      {sidebarOpen && (
+        <div
+          className={'sidebar-resizer ' + (resizingSidebar ? 'dragging' : '')}
+          onMouseDown={startSidebarResize}
+          onDoubleClick={() => setSidebarWidth(268)}
+          title="Drag left/right to resize sidebar (double-click to reset)"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+        />
+      )}
 
       <main
         className={'main ' + (pageDragging ? 'page-dragging' : '')}
