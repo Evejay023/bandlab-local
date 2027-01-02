@@ -1082,25 +1082,51 @@ function App() {
         </div>
 
         {(() => {
-          const activeBannerJob =
-            job && !['done', 'error'].includes(job.status)
-              ? job
-              : activeQueueJobs.find(j => j.status === 'separating' || j.status === 'extracting') || activeQueueJobs[0]
-          if (!activeBannerJob) return null
-          const remainingCount = Math.max(0, activeQueueJobs.length - 1)
+          const allActive: Job[] = []
+          if (job && !['done', 'error'].includes(job.status)) allActive.push(job)
+          for (const qj of activeQueueJobs) {
+            if (!allActive.some(a => a.job_id === qj.job_id)) allActive.push(qj)
+          }
+          if (!allActive.length) return null
+          if (allActive.length === 1) {
+            const activeBannerJob = allActive[0]
+            return (
+              <div className="progress-panel">
+                <div>
+                  <strong>
+                    {activeBannerJob.filename} — {activeBannerJob.stage || activeBannerJob.status}
+                  </strong>
+                  <span className="progress-right">
+                    <span>{Math.round(activeBannerJob.progress || 0)}%</span>
+                    <button className="cancel-job-btn" onClick={() => void cancelActiveJob(activeBannerJob.job_id)}>Cancel</button>
+                  </span>
+                </div>
+                <progress max="100" value={activeBannerJob.progress || 0} />
+              </div>
+            )
+          }
+          const avgPct = Math.round(allActive.reduce((s, j) => s + (j.progress || 0), 0) / allActive.length)
           return (
-            <div className="progress-panel">
-              <div>
-                <strong>
-                  {activeBannerJob.filename} — {activeBannerJob.stage || activeBannerJob.status}
-                </strong>
+            <div className="progress-panel multi-wave-panel">
+              <div className="wave-head">
+                <strong>⚡ RTX GPU Wave · {allActive.length} tracks processing together</strong>
                 <span className="progress-right">
-                  {remainingCount > 0 && <span className="queue-pill">+{remainingCount} queued</span>}
-                  <span>{Math.round(activeBannerJob.progress || 0)}%</span>
-                  <button className="cancel-job-btn" onClick={() => void cancelActiveJob(activeBannerJob.job_id)}>Cancel</button>
+                  <span className="queue-pill">Avg {avgPct}%</span>
                 </span>
               </div>
-              <progress max="100" value={activeBannerJob.progress || 0} />
+              <div className="wave-jobs-grid">
+                {allActive.map(aj => (
+                  <div className="wave-job-row" key={aj.job_id}>
+                    <div className="wave-job-top">
+                      <span className="wave-job-name" title={aj.filename}>{aj.filename}</span>
+                      <span className="wave-job-stage">{aj.stage || aj.status}</span>
+                      <span className="wave-job-pct">{Math.round(aj.progress || 0)}%</span>
+                      <button className="cancel-job-btn sm" onClick={() => void cancelActiveJob(aj.job_id)}>×</button>
+                    </div>
+                    <progress max="100" value={aj.progress || 0} />
+                  </div>
+                ))}
+              </div>
             </div>
           )
         })()}
