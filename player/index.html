@@ -1694,7 +1694,7 @@
           return;
         }
         try {
-          const res = await fetch('http://localhost:5175/api/jobs');
+          const res = await fetch('http://localhost:5175/api/downloads');
           if (!res.ok) return;
           const allJobs = await res.json();
           const tracked = allJobs.filter(j => activeDlJobs.has(j.job_id));
@@ -1711,9 +1711,12 @@
             const label = `Downloading ${done}/${total} (${avgPct}%)`;
             setDlPill('downloading', label);
             if (activeDlToast) {
+              const engTag = current?.engine_used ? `[${current.engine_used}] ` : '';
+              const stLabel = current?.status === 'converting' ? 'Converting MP3' : 'Downloading';
+              const spd = current?.speed ? ` · ${current.speed}` : '';
               activeDlToast.update(
                 `⬇ ${label}`,
-                current?.title ? `${current.stage || 'Downloading'}: ${current.title}` : 'Saving 320 kbps MP3 to Desktop\\Music…',
+                current?.title ? `${engTag}${stLabel}: ${current.title}${spd}` : 'Saving 320 kbps MP3 to Desktop\\Music…',
                 'info',
                 avgPct
               );
@@ -1773,6 +1776,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             urls,
+            engine: 'auto',
             media_type: 'audio',
             audio_format: 'mp3',
             audio_bitrate: '320',
