@@ -56,6 +56,17 @@ import './style.css'
 const defaults = (names: StemName[]): StemControl[] => names.map(name => ({ name, muted: false, solo: false, volume: 1 }))
 
 const PREFS_KEY = 'bandlab_local_ui_prefs_v1'
+type SectionFilter = { date: 'all' | 'today' | '7d'; sort: 'newest' | 'az' | 'za' }
+const DEFAULT_SECTION_FILTER: SectionFilter = { date: 'all', sort: 'newest' }
+const SECTION_FILTERS_KEY = 'bandlab_section_filters_v1'
+
+function loadSectionFilters(): Record<string, SectionFilter> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SECTION_FILTERS_KEY) || '{}')
+    return raw && typeof raw === 'object' ? raw : {}
+  } catch { return {} }
+}
+
 function loadPrefs(): UiPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY)
@@ -92,8 +103,7 @@ function App() {
     } catch { return 268 }
   })
   const [resizingSidebar, setResizingSidebar] = useState(false)
-  const [libraryDateFilter, setLibraryDateFilter] = useState<'all' | 'today' | '7d'>('all')
-  const [librarySort, setLibrarySort] = useState<'newest' | 'az' | 'za'>('newest')
+  const [sectionFilters, setSectionFilters] = useState<Record<string, SectionFilter>>(loadSectionFilters)
   const [customizeOpen, setCustomizeOpen] = useState(false)
   const [drumVizOpen, setDrumVizOpen] = useState(false)
   const [drumAnalysis, setDrumAnalysis] = useState<DrumAnalysis>(() => buildDemoDrumAnalysis())
@@ -162,6 +172,22 @@ function App() {
   useEffect(() => {
     try { localStorage.setItem('bandlab_sidebar_width', String(Math.round(sidebarWidth))) } catch { /* ignore */ }
   }, [sidebarWidth])
+
+  useEffect(() => {
+    try { localStorage.setItem(SECTION_FILTERS_KEY, JSON.stringify(sectionFilters)) } catch { /* ignore */ }
+  }, [sectionFilters])
+
+  const getSectionFilter = useCallback(
+    (key: string): SectionFilter => sectionFilters[key] || DEFAULT_SECTION_FILTER,
+    [sectionFilters],
+  )
+
+  const updateSectionFilter = useCallback((key: string, patch: Partial<SectionFilter>) => {
+    setSectionFilters(prev => ({
+      ...prev,
+      [key]: { ...(prev[key] || DEFAULT_SECTION_FILTER), ...patch },
+    }))
+  }, [])
 
   function startSidebarResize(e: React.MouseEvent) {
     if (!sidebarOpen) return
@@ -528,28 +554,63 @@ function App() {
   const completedJobs = useMemo(() => jobs.filter(j => j.status === 'done'), [jobs])
   const q = libraryQuery.trim().toLowerCase()
 
-  const matchesDateFilter = useCallback((epochSec?: number) => {
-    if (libraryDateFilter === 'all') return true
+  const matchesDateFilter = useCallback((dateMode: SectionFilter['date'], epochSec?: number) => {
+    if (dateMode === 'all') return true
     if (!epochSec) return false
     const now = new Date()
-    if (libraryDateFilter === 'today') {
+    if (dateMode === 'today') {
       const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000
       return epochSec >= startOfToday
     }
-    // 7 days
     return epochSec >= (now.getTime() / 1000) - 7 * 86400
-  }, [libraryDateFilter])
+  }, [])
 
+  const recentFilter = getSectionFilter('recent')
   const filteredCompletedJobs = useMemo(() => {
     const list = completedJobs.filter(j =>
-      (!q || j.filename.toLowerCase().includes(q)) && matchesDateFilter(j.created_at)
+      (!q || j.filename.toLowerCase().includes(q)) && matchesDateFilter(recentFilter.date, j.created_at)
     )
     return [...list].sort((a, b) => {
-      if (librarySort === 'az') return a.filename.localeCompare(b.filename, undefined, { sensitivity: 'base' })
-      if (librarySort === 'za') return b.filename.localeCompare(a.filename, undefined, { sensitivity: 'base' })
+      if (recentFilter.sort === 'az') return a.filename.localeCompare(b.filename, undefined, { sensitivity: 'base' })
+      if (recentFilter.sort === 'za') return b.filename.localeCompare(a.filename, undefined, { sensitivity: 'base' })
       return (b.created_at || 0) - (a.created_at || 0)
     })
-  }, [completedJobs, q, matchesDateFilter, librarySort])
+  }, [completedJobs, q, matchesDateFilter, recentFilter])
+
+  function renderSectionFilterBar(sectionKey: string, label: string) {
+    const f = getSectionFilter(sectionKey)
+    return (
+      <div className="section-filter-bar" role="group" aria-label={`Filter and sort ${label}`}>
+        <div className="filter-pills">
+          {([
+            ['all', 'All'],
+            ['today', 'Today'],
+            ['7d', '7D'],
+          ] as const).map(([val, text]) => (
+            <button
+              key={val}
+              className={'filter-pill ' + (f.date === val ? 'active' : '')}
+              onClick={() => updateSectionFilter(sectionKey, { date: val })}
+              title={val === 'today' ? `Only ${label} added today` : val === '7d' ? `${label} added in the last 7 days` : `All ${label}`}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+        <select
+          className="filter-sort-select"
+          aria-label={`Sort ${label}`}
+          value={f.sort}
+          onChange={e => updateSectionFilter(sectionKey, { sort: e.target.value as SectionFilter['sort'] })}
+          title={`Sort ${label} by Recent Add or Name`}
+        >
+          <option value="newest">Recent</option>
+          <option value="az">A–Z</option>
+          <option value="za">Z–A</option>
+        </select>
+      </div>
+    )
+  }
 
   const themeStyle = {
     '--accent': activeTheme.accent,
@@ -775,36 +836,6 @@ function App() {
           </button>
         </div>
 
-        <div className="library-filters" role="group" aria-label="Filter and sort songs">
-          <div className="filter-pills">
-            {([
-              ['all', 'All'],
-              ['today', 'Today'],
-              ['7d', '7D'],
-            ] as const).map(([val, label]) => (
-              <button
-                key={val}
-                className={'filter-pill ' + (libraryDateFilter === val ? 'active' : '')}
-                onClick={() => setLibraryDateFilter(val)}
-                title={val === 'today' ? 'Only songs added today' : val === '7d' ? 'Songs added in the last 7 days' : 'Show all songs'}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <select
-            className="filter-sort-select"
-            aria-label="Sort songs"
-            value={librarySort}
-            onChange={e => setLibrarySort(e.target.value as 'newest' | 'az' | 'za')}
-            title="Sort songs by Recent Add or Name"
-          >
-            <option value="newest">Recent Add</option>
-            <option value="az">Name A–Z</option>
-            <option value="za">Name Z–A</option>
-          </select>
-        </div>
-
         {selectedLibraryPaths.length > 0 && (
           <div className="bulk-bar">
             <button className="bulk-start-btn" onClick={startBulkFromSelected}>
@@ -822,54 +853,59 @@ function App() {
             <button className="acc-header" onClick={() => toggleSection('recent')}>
               {openSections.recent ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               <span>RECENT SESSIONS</span>
+              {recentFilter.date !== 'all' && <em className="acc-filter-tag">{recentFilter.date.toUpperCase()}</em>}
               <em className="acc-badge">{filteredCompletedJobs.length}</em>
             </button>
             {openSections.recent && (
-              <div className="acc-body">
-                {filteredCompletedJobs
-                  .slice(0, 30)
-                  .map(j => (
-                    <div
-                      className={'recent-row ' + (job?.job_id === j.job_id ? 'current' : '')}
-                      key={j.job_id}
-                    >
-                      <button
-                        className="recent-item"
-                        onClick={() => void loadJob(j)}
-                        title={`${j.filename} (${MODEL_BADGE[j.model] || j.model})`}
+              <>
+                {renderSectionFilterBar('recent', 'Recent Sessions')}
+                <div className="acc-body">
+                  {filteredCompletedJobs
+                    .slice(0, 30)
+                    .map(j => (
+                      <div
+                        className={'recent-row ' + (job?.job_id === j.job_id ? 'current' : '')}
+                        key={j.job_id}
                       >
-                        <FolderOpen size={13} className="recent-icon" />
-                        <span>{j.filename}</span>
-                        <em className={'model-badge model-' + j.model}>{MODEL_BADGE[j.model] || j.model}</em>
-                      </button>
-                      <button
-                        className="recent-del"
-                        title="Delete session"
-                        aria-label={'Delete ' + j.filename}
-                        onClick={e => void deleteSession(e, j.job_id)}
-                      >
-                        <Trash2 size={12} />
-                      </button>
+                        <button
+                          className="recent-item"
+                          onClick={() => void loadJob(j)}
+                          title={`${j.filename} (${MODEL_BADGE[j.model] || j.model})`}
+                        >
+                          <FolderOpen size={13} className="recent-icon" />
+                          <span>{j.filename}</span>
+                          <em className={'model-badge model-' + j.model}>{MODEL_BADGE[j.model] || j.model}</em>
+                        </button>
+                        <button
+                          className="recent-del"
+                          title="Delete session"
+                          aria-label={'Delete ' + j.filename}
+                          onClick={e => void deleteSession(e, j.job_id)}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  {filteredCompletedJobs.length === 0 && (
+                    <div className="empty-recent">
+                      <FolderOpen size={14} />
+                      <span>{completedJobs.length === 0 ? 'No sessions yet' : 'No matching sessions'}</span>
                     </div>
-                  ))}
-                {filteredCompletedJobs.length === 0 && (
-                  <div className="empty-recent">
-                    <FolderOpen size={14} />
-                    <span>{completedJobs.length === 0 ? 'No sessions yet' : 'No matching sessions'}</span>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              </>
             )}
           </div>
 
           {/* Auto-Scanned Local Folders Accordions */}
           {libraryFolders.map(folder => {
             const isOpen = !!openSections[folder.id]
+            const fState = getSectionFilter(folder.id)
             const filtered = folder.files
-              .filter(f => (!q || f.name.toLowerCase().includes(q)) && matchesDateFilter(f.modified))
+              .filter(f => (!q || f.name.toLowerCase().includes(q)) && matchesDateFilter(fState.date, f.modified))
               .sort((a, b) => {
-                if (librarySort === 'az') return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-                if (librarySort === 'za') return b.name.localeCompare(a.name, undefined, { sensitivity: 'base' })
+                if (fState.sort === 'az') return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+                if (fState.sort === 'za') return b.name.localeCompare(a.name, undefined, { sensitivity: 'base' })
                 return (b.modified || 0) - (a.modified || 0)
               })
             return (
@@ -878,48 +914,52 @@ function App() {
                   {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                   {folder.id === 'downloads' ? <Download size={13} /> : <Music size={13} />}
                   <span className="acc-title">{folder.name}</span>
+                  {fState.date !== 'all' && <em className="acc-filter-tag">{fState.date.toUpperCase()}</em>}
                   <em className="acc-badge">{filtered.length}</em>
                 </button>
                 {isOpen && (
-                  <div className="acc-body">
-                    {!folder.exists && (
-                      <div className="empty-recent"><span>Folder not found</span></div>
-                    )}
-                    {folder.exists && filtered.length === 0 && (
-                      <div className="empty-recent"><span>No music files</span></div>
-                    )}
-                    {filtered.map(item => {
-                      const checked = selectedLibraryPaths.includes(item.path)
-                      return (
-                        <div className={'library-row ' + (checked ? 'selected' : '')} key={item.path}>
-                          <input
-                            type="checkbox"
-                            className="library-check"
-                            checked={checked}
-                            onChange={() => toggleLibrarySelect(item.path)}
-                            aria-label={'Select ' + item.name + ' for bulk separation'}
-                            title="Check to include in Bulk Separation"
-                          />
-                          <button
-                            className="recent-item library-track"
-                            draggable
-                            onDragStart={e => {
-                              e.dataTransfer.setData(LOCAL_DRAG_MIME, item.path)
-                              e.dataTransfer.effectAllowed = 'copy'
-                            }}
-                            onClick={() => {
-                              setPendingImports([{ kind: 'local', path: item.path, name: item.name }])
-                            }}
-                            title={`Click or drag to choose model: ${item.name}`}
-                          >
-                            <GripVertical size={12} className="drag-grip" />
-                            <span>{item.name}</span>
-                            <b className="ext-pill">{item.ext}</b>
-                          </button>
-                        </div>
-                      )
-                    })}
-                  </div>
+                  <>
+                    {renderSectionFilterBar(folder.id, folder.name)}
+                    <div className="acc-body">
+                      {!folder.exists && (
+                        <div className="empty-recent"><span>Folder not found</span></div>
+                      )}
+                      {folder.exists && filtered.length === 0 && (
+                        <div className="empty-recent"><span>{folder.files.length === 0 ? 'No music files' : 'No matching files'}</span></div>
+                      )}
+                      {filtered.map(item => {
+                        const checked = selectedLibraryPaths.includes(item.path)
+                        return (
+                          <div className={'library-row ' + (checked ? 'selected' : '')} key={item.path}>
+                            <input
+                              type="checkbox"
+                              className="library-check"
+                              checked={checked}
+                              onChange={() => toggleLibrarySelect(item.path)}
+                              aria-label={'Select ' + item.name + ' for bulk separation'}
+                              title="Check to include in Bulk Separation"
+                            />
+                            <button
+                              className="recent-item library-track"
+                              draggable
+                              onDragStart={e => {
+                                e.dataTransfer.setData(LOCAL_DRAG_MIME, item.path)
+                                e.dataTransfer.effectAllowed = 'copy'
+                              }}
+                              onClick={() => {
+                                setPendingImports([{ kind: 'local', path: item.path, name: item.name }])
+                              }}
+                              title={`Click or drag to choose model: ${item.name}`}
+                            >
+                              <GripVertical size={12} className="drag-grip" />
+                              <span>{item.name}</span>
+                              <b className="ext-pill">{item.ext}</b>
+                            </button>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </>
                 )}
               </div>
             )
