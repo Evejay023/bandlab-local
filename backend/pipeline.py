@@ -19,6 +19,7 @@ from lyrics import (
     load_cached_lyrics,
     save_cached_lyrics,
 )
+from vocal_aligner import transcribe_vocal_chunks_groq
 
 BASE_DIR = Path(__file__).resolve().parent
 STORAGE_DIR = BASE_DIR / "storage"
@@ -207,14 +208,71 @@ def _separate_with_oom_guard(sep_holder: list, model_filename: str, output_dir: 
         return [_resolve(f) for f in raw_files]
 
 
+def _run_dual_gpu_stages(
+    stage_a: Callable[[], None],
+    stage_b: Callable[[], None],
+) -> None:
+    """
+    Run two independent low-VRAM GPU stages CONCURRENTLY on RTX 4050 (e.g. De-Reverb + VR Wind = ~1.8 GB,
+    or Karaoke + MDX23C DrumSep = ~2.3 GB out of 6.0 GB VRAM!).
+    Falls back cleanly to sequential execution if CUDA ever signals OOM.
+    """
+    import concurrent.futures
+    import gc
+    import torch  # type: ignore
+
+    if not torch.cuda.is_available():
+        stage_a()
+        stage_b()
+        return
+
+    err_a: list[BaseException] = []
+    err_b: list[BaseException] = []
+
+    def _wrap(fn: Callable[[], None], bucket: list[BaseException]) -> None:
+        try:
+            fn()
+        except BaseException as exc:
+            bucket.append(exc)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        fa = ex.submit(_wrap, stage_a, err_a)
+        fb = ex.submit(_wrap, stage_b, err_b)
+        fa.result()
+        fb.result()
+
+    # If either thread hit transient CUDA OOM while sharing VRAM, clean cache & retry sequentially
+    if err_a or err_b:
+        oom_a = any("out of memory" in str(e).lower() for e in err_a)
+        oom_b = any("out of memory" in str(e).lower() for e in err_b)
+        if oom_a or oom_b:
+            gc.collect()
+            torch.cuda.empty_cache()
+            if oom_a:
+                stage_a()
+            if oom_b:
+                stage_b()
+            return
+        if err_a:
+            raise err_a[0]
+        if err_b:
+            raise err_b[0]
+
+
 def run_studio_wave_sync(
     model: JobModel,
     wave_entries: list[dict],
 ) -> None:
     """
-    Stage-Batched Multi-Song GPU Wave Pipeline for RTX 4050!
-    Loads each heavy neural model ONCE into GPU VRAM and processes ALL songs in the wave
-    back-to-back with ZERO model-reload idle gaps (cuts 20 model loads -> 5 for a 4-song Ultra wave!).
+    Heterogeneous Multi-Song RTX 4050 DAG Pipeline!
+    1. Stage 1 (BS-RoFormer 6-Stem, batch_size=8, loaded ONCE for whole wave):
+       The INSTANT each song finishes Stage 1, triggers `on_stage1_ready(early_stems_dir)`
+       so CPU NNLS Chords + Cloud Whisper Lyrics start IMMEDIATELY IN PARALLEL while the GPU
+       continues Stages 2-5! (Zero waiting at the end!)
+    2. Dual-Branch Concurrent GPU Execution (for Ultra 14):
+       - Wave A+B in parallel: Stage 2 (De-Reverb ~1.4GB) || Stage 5 (VR Wind ~0.4GB)
+       - Wave C+D in parallel: Stage 3 (Karaoke ~1.4GB) || Stage 4 (MDX23C 6-Piece DrumSep ~0.9GB)
+    3. Finalize: Chords & Whisper are ALREADY finished -> instant 20ms MMS_FA polish -> Plug & Play!
     """
     import gc
     import torch  # type: ignore
@@ -225,7 +283,7 @@ def run_studio_wave_sync(
 
     is_ultra = model == "studio_ultra"
     wave_count = len(wave_entries)
-    wave_tag = f" [GPU Wave · {wave_count} songs]" if wave_count > 1 else ""
+    wave_tag = f" [RTX Wave · {wave_count} songs]" if wave_count > 1 else ""
 
     state: dict[str, dict] = {}
     for entry in wave_entries:
@@ -253,6 +311,14 @@ def run_studio_wave_sync(
             if not st["failed"] and not st["entry"]["is_cancelled"]()
         ]
 
+    def _link_or_copy(src: Path, dst: Path) -> None:
+        if dst.exists():
+            return
+        try:
+            os.link(str(src), str(dst))
+        except OSError:
+            shutil.copy2(str(src), str(dst))
+
     def _run_wave_stage(
         model_filename: str,
         stage_slug: str,
@@ -261,6 +327,7 @@ def run_studio_wave_sync(
         stage_label: str,
         get_input: Callable[[dict], Optional[Path]],
         handle_outputs: Callable[[dict, list[Path]], None],
+        batch_size: int = GPU_MDXC_BATCH_SIZE,
     ) -> None:
         actives = [st for st in _active_items() if get_input(st) is not None]
         if not actives:
@@ -271,7 +338,7 @@ def run_studio_wave_sync(
         for st in actives:
             st["entry"]["on_progress"](pct_start, f"{stage_label} — Loading on RTX GPU{wave_tag}")
 
-        sep_holder = [_create_separator(model_filename, stage_dir, batch_size=GPU_MDXC_BATCH_SIZE)]
+        sep_holder = [_create_separator(model_filename, stage_dir, batch_size=batch_size)]
         try:
             total = len(actives)
             for idx, st in enumerate(actives):
@@ -280,7 +347,7 @@ def run_studio_wave_sync(
                 inp = get_input(st)
                 if inp is None or not inp.exists():
                     continue
-                sub_tag = f" ({idx + 1}/{total} in wave)" if total > 1 else ""
+                sub_tag = f" ({idx + 1}/{total})" if total > 1 else ""
                 st["entry"]["on_progress"](
                     pct_start + int((pct_end - pct_start) * 0.25),
                     f"{stage_label}{sub_tag}...",
@@ -300,6 +367,7 @@ def run_studio_wave_sync(
                 torch.cuda.empty_cache()
 
     # STAGE 1: BS-RoFormer 6-Stem Core Split (Loaded ONCE for entire wave!)
+    # Immediately snapshots 6 core stems via zero-copy hardlink and launches CPU Chords + Cloud Lyrics in parallel!
     def _s1_out(st: dict, files: list[Path]) -> None:
         core: dict[str, Path] = {}
         for p in files:
@@ -311,6 +379,14 @@ def run_studio_wave_sync(
         if "vocals" not in core:
             raise RuntimeError(f"BS-RoFormer did not produce vocals stem. Files: {[f.name for f in files]}")
         st["core"] = core
+
+        # Zero-copy hardlink snapshot of all 6 Stage-1 stems for parallel CPU Chords & Cloud Whisper!
+        early_dir = st["entry"]["out_dir"] / "early_stems"
+        early_dir.mkdir(parents=True, exist_ok=True)
+        for cname, cpath in core.items():
+            if cpath.exists():
+                _link_or_copy(cpath, early_dir / f"{cname}.wav")
+
         keep_direct = ("bass", "guitar", "piano") if is_ultra else ("drums", "bass", "guitar", "piano", "other")
         for keep in keep_direct:
             if keep in core and core[keep].exists():
@@ -327,6 +403,11 @@ def run_studio_wave_sync(
                 o_u = st["entry"]["out_dir"] / f"{st['entry']['job_id']}_other.wav"
                 shutil.move(str(core["other"]), str(o_u))
                 st["other_src"] = o_u
+
+        # Fire parallel CPU Chords + Cloud Whisper Lyrics RIGHT NOW while GPU moves to Stage 2!
+        on_s1_cb = st["entry"].get("on_stage1_ready")
+        if callable(on_s1_cb):
+            on_s1_cb(early_dir)
 
     _run_wave_stage(
         ROFORMER_6STEM_MODEL,
@@ -360,18 +441,55 @@ def run_studio_wave_sync(
             if src_v and src_v.exists():
                 shutil.move(str(src_v), str(st["final_dir"] / "vocals.wav"))
 
-    _run_wave_stage(
-        ROFORMER_DEREVERB_MODEL,
-        "s2_dereverb",
-        38 if is_ultra else 68,
-        52 if is_ultra else 94,
-        "Stage 2/5: Dry Vocals vs Vocal FX" if is_ultra else "Stage 2/2: Dry Vocals vs Vocal FX",
-        lambda st: st.get("dry_vocals"),
-        _s2_out,
-    )
+    if not is_ultra:
+        _run_wave_stage(
+            ROFORMER_DEREVERB_MODEL,
+            "s2_dereverb",
+            68,
+            94,
+            "Stage 2/2: Dry Vocals vs Vocal FX",
+            lambda st: st.get("dry_vocals"),
+            _s2_out,
+        )
+    else:
+        # STAGE 5 handler (Wind/Brass vs Synths — only ~0.4 GB VRAM, completely independent of Vocals!)
+        def _s5_out(st: dict, files: list[Path]) -> None:
+            other_saved = False
+            for p in files:
+                lower = p.stem.lower()
+                if "(no woodwinds)" in lower or "no wind" in lower:
+                    shutil.move(str(p), str(st["final_dir"] / "other.wav"))
+                    other_saved = True
+                elif "(woodwinds)" in lower or "(wind)" in lower:
+                    shutil.move(str(p), str(st["final_dir"] / "wind_brass.wav"))
+            if not other_saved and st.get("other_src") and st["other_src"].exists():
+                shutil.move(str(st["other_src"]), str(st["final_dir"] / "other.wav"))
 
-    if is_ultra:
-        # STAGE 3: Mel-Band Karaoke (Lead vs Backing Vocals)
+        # DUAL CONCURRENT GPU PHASE A: De-Reverb (~1.4 GB) || Wind/Brass (~0.4 GB) SIMULTANEOUSLY!
+        _run_dual_gpu_stages(
+            lambda: _run_wave_stage(
+                ROFORMER_DEREVERB_MODEL,
+                "s2_dereverb",
+                38,
+                64,
+                "Parallel GPU: De-Reverb + Wind/Brass",
+                lambda st: st.get("dry_vocals"),
+                _s2_out,
+                batch_size=6,
+            ),
+            lambda: _run_wave_stage(
+                VR_WIND_MODEL,
+                "s5_wind",
+                38,
+                64,
+                "Parallel GPU: Wind/Brass + De-Reverb",
+                lambda st: st.get("other_src"),
+                _s5_out,
+                batch_size=6,
+            ),
+        )
+
+        # STAGE 3 handler (Lead vs Backing Vocals)
         def _s3_out(st: dict, files: list[Path]) -> None:
             lead_found = False
             for p in files:
@@ -384,17 +502,7 @@ def run_studio_wave_sync(
             if not lead_found and st.get("dry_vocals") and st["dry_vocals"].exists():
                 shutil.move(str(st["dry_vocals"]), str(st["final_dir"] / "vocals.wav"))
 
-        _run_wave_stage(
-            ROFORMER_KARAOKE_MODEL,
-            "s3_karaoke",
-            54,
-            68,
-            "Stage 3/5: Lead vs Backing Vocals",
-            lambda st: st.get("dry_vocals"),
-            _s3_out,
-        )
-
-        # STAGE 4: MDX23C DrumSep (Kick, Snare, Hi-Hat, Toms, Ride, Crash)
+        # STAGE 4 handler (MDX23C 6-Piece Drum Split: Kick, Snare, Hi-Hat, Toms, Ride, Crash)
         def _s4_out(st: dict, files: list[Path]) -> None:
             drum_map_rules = [
                 ("kick", ("(kick)", "_kick")),
@@ -415,37 +523,28 @@ def run_studio_wave_sync(
             if produced == 0 and st.get("drums_src") and st["drums_src"].exists():
                 shutil.move(str(st["drums_src"]), str(st["final_dir"] / "drums.wav"))
 
-        _run_wave_stage(
-            MDX23C_DRUMSEP_MODEL,
-            "s4_drumsep",
-            70,
-            84,
-            "Stage 4/5: 6-Piece Drum Split",
-            lambda st: st.get("drums_src"),
-            _s4_out,
-        )
-
-        # STAGE 5: VR Wind/Brass vs Synths/Pads
-        def _s5_out(st: dict, files: list[Path]) -> None:
-            other_saved = False
-            for p in files:
-                lower = p.stem.lower()
-                if "(no woodwinds)" in lower or "no wind" in lower:
-                    shutil.move(str(p), str(st["final_dir"] / "other.wav"))
-                    other_saved = True
-                elif "(woodwinds)" in lower or "(wind)" in lower:
-                    shutil.move(str(p), str(st["final_dir"] / "wind_brass.wav"))
-            if not other_saved and st.get("other_src") and st["other_src"].exists():
-                shutil.move(str(st["other_src"]), str(st["final_dir"] / "other.wav"))
-
-        _run_wave_stage(
-            VR_WIND_MODEL,
-            "s5_wind",
-            85,
-            94,
-            "Stage 5/5: Wind/Brass vs Synths",
-            lambda st: st.get("other_src"),
-            _s5_out,
+        # DUAL CONCURRENT GPU PHASE B: Karaoke Vocals (~1.4 GB) || 6-Piece DrumSep (~0.9 GB) SIMULTANEOUSLY!
+        _run_dual_gpu_stages(
+            lambda: _run_wave_stage(
+                ROFORMER_KARAOKE_MODEL,
+                "s3_karaoke",
+                66,
+                94,
+                "Parallel GPU: Lead/Backing + 6-Piece Drums",
+                lambda st: st.get("dry_vocals"),
+                _s3_out,
+                batch_size=6,
+            ),
+            lambda: _run_wave_stage(
+                MDX23C_DRUMSEP_MODEL,
+                "s4_drumsep",
+                66,
+                94,
+                "Parallel GPU: 6-Piece Drums + Lead/Backing",
+                lambda st: st.get("drums_src"),
+                _s4_out,
+                batch_size=6,
+            ),
         )
 
     for st in _active_items():
@@ -763,10 +862,58 @@ class JobManager:
                 if not batch:
                     continue
 
+                loop = asyncio.get_running_loop()
+                early_bg_tasks: list[asyncio.Task] = []
+
+                def _schedule_early_ai(target_jid: str, early_stems_dir: Path) -> None:
+                    """Fired right after Stage 1 while GPU runs Stages 2-5: overlaps CPU Chords + Cloud Whisper!"""
+                    j_obj = self._jobs.get(target_jid)
+                    if not j_obj or j_obj.status == "error":
+                        return
+                    j_dir = self._job_dir(target_jid)
+                    dur = float(j_obj.duration or 180.0)
+
+                    async def _run_early() -> None:
+                        async def _early_chords() -> None:
+                            try:
+                                async with self._get_analysis_lock(target_jid):
+                                    cached = load_cached_analysis(j_dir)
+                                    if cached is None or cached.get("mode") != ANALYSIS_MODE_VERSION:
+                                        await asyncio.to_thread(analyze_job_harmony_sync, j_dir, early_stems_dir, dur)
+                            except Exception:
+                                pass
+
+                        async def _early_whisper() -> None:
+                            try:
+                                await asyncio.to_thread(
+                                    transcribe_vocal_chunks_groq,
+                                    j_dir,
+                                    dur,
+                                    False,
+                                    early_stems_dir,
+                                )
+                            except Exception:
+                                pass
+
+                        await asyncio.gather(_early_chords(), _early_whisper())
+
+                    def _spawn() -> None:
+                        early_bg_tasks.append(asyncio.create_task(_run_early()))
+
+                    loop.call_soon_threadsafe(_spawn)
+
+                for item in batch:
+                    jid_cap = item["job_id"]
+                    item["on_stage1_ready"] = lambda early_dir, jid=jid_cap: _schedule_early_ai(jid, early_dir)
+
                 async with self._gpu_lock:
                     await asyncio.to_thread(run_studio_wave_sync, model, batch)
 
-                # GPU lock is now FREE! Finalize stems + Chords + Lyrics for ALL songs in the wave IN PARALLEL!
+                # Wait briefly for any still-running early CPU/Cloud tasks BEFORE deleting demucs_out/early_stems!
+                if early_bg_tasks:
+                    await asyncio.gather(*early_bg_tasks, return_exceptions=True)
+
+                # GPU lock is now FREE! Finalize stems + instant 20ms MMS_FA lyrics polish for ALL songs IN PARALLEL!
                 finalize_tasks = []
                 for item in batch:
                     if item["is_cancelled"]() or item.get("error"):

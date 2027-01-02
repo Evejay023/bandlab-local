@@ -62,9 +62,9 @@ def _read_groq_api_key() -> str:
     return ""
 
 
-def resolve_vocal_sources(job_dir: Path) -> list[tuple[Path, float]]:
+def resolve_vocal_sources(job_dir: Path, stems_dir_override: Path | None = None) -> list[tuple[Path, float]]:
     """Return weighted isolated vocal stems so lead & chorus vocals are both crisp."""
-    stems_dir = job_dir / "stems"
+    stems_dir = stems_dir_override or (job_dir / "stems")
     sources: list[tuple[Path, float]] = []
     if stems_dir.exists():
         lead = stems_dir / "lead_vocals.wav"
@@ -85,12 +85,15 @@ def resolve_vocal_sources(job_dir: Path) -> list[tuple[Path, float]]:
     return sources
 
 
-def load_vocal_mix_16k(job_dir: Path) -> tuple[torch.Tensor | None, np.ndarray, float, float]:
+def load_vocal_mix_16k(
+    job_dir: Path,
+    stems_dir_override: Path | None = None,
+) -> tuple[torch.Tensor | None, np.ndarray, float, float]:
     """
     Load mono 16kHz vocal mix tensor + 20fps normalized RMS envelope & silence threshold.
     Returns (wav_tensor [1, N], rms_norm [T_20fps], rms_thresh, duration_sec).
     """
-    sources = resolve_vocal_sources(job_dir)
+    sources = resolve_vocal_sources(job_dir, stems_dir_override=stems_dir_override)
     if not sources:
         return None, np.zeros(1, dtype=np.float32), 0.05, 0.0
 
@@ -152,6 +155,7 @@ def transcribe_vocal_chunks_groq(
     job_dir: Path,
     duration: float = 180.0,
     force: bool = False,
+    stems_dir_override: Path | None = None,
 ) -> list[dict[str, Any]]:
     """
     Stage A: Parallel silence-aware chunked Groq Whisper Large V3 transcription.
@@ -170,7 +174,7 @@ def transcribe_vocal_chunks_groq(
     if not groq_key:
         return []
 
-    wav, rms_norm, thresh, dur = load_vocal_mix_16k(job_dir)
+    wav, rms_norm, thresh, dur = load_vocal_mix_16k(job_dir, stems_dir_override=stems_dir_override)
     if wav is None or dur < 1.0:
         return []
 
