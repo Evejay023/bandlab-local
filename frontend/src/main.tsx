@@ -541,6 +541,20 @@ function App() {
     )
   }
 
+  function toggleFolderSelectAll(paths: string[]) {
+    if (!paths.length) return
+    setSelectedLibraryPaths(prev => {
+      const allChecked = paths.every(p => prev.includes(p))
+      if (allChecked) {
+        const drop = new Set(paths)
+        return prev.filter(p => !drop.has(p))
+      }
+      const merged = new Set(prev)
+      for (const p of paths) merged.add(p)
+      return Array.from(merged)
+    })
+  }
+
   function startBulkFromSelected() {
     if (!selectedLibraryPaths.length) return
     const items: PendingImport[] = selectedLibraryPaths.map(path => ({
@@ -577,10 +591,37 @@ function App() {
     })
   }, [completedJobs, q, matchesDateFilter, recentFilter])
 
-  function renderSectionFilterBar(sectionKey: string, label: string) {
+  function renderSectionFilterBar(sectionKey: string, label: string, visiblePaths?: string[]) {
     const f = getSectionFilter(sectionKey)
+    const hasSelectAll = Array.isArray(visiblePaths)
+    const checkedCount = hasSelectAll ? visiblePaths.filter(p => selectedLibraryPaths.includes(p)).length : 0
+    const allChecked = hasSelectAll && visiblePaths.length > 0 && checkedCount === visiblePaths.length
+    const someChecked = hasSelectAll && checkedCount > 0 && checkedCount < visiblePaths.length
     return (
       <div className="section-filter-bar" role="group" aria-label={`Filter and sort ${label}`}>
+        {hasSelectAll && (
+          <label
+            className={'select-all-chip ' + (allChecked ? 'active' : '')}
+            title={
+              visiblePaths.length === 0
+                ? `No songs to select in ${label}`
+                : allChecked
+                  ? `Uncheck all ${visiblePaths.length} visible song(s) in ${label}`
+                  : `Check all ${visiblePaths.length} visible song(s) in ${label}`
+            }
+          >
+            <input
+              type="checkbox"
+              className="library-check"
+              disabled={visiblePaths.length === 0}
+              checked={allChecked}
+              ref={el => { if (el) el.indeterminate = someChecked }}
+              onChange={() => toggleFolderSelectAll(visiblePaths)}
+              aria-label={`Select all visible songs in ${label}`}
+            />
+            <span>All</span>
+          </label>
+        )}
         <div className="filter-pills">
           {([
             ['all', 'All'],
@@ -919,7 +960,7 @@ function App() {
                 </button>
                 {isOpen && (
                   <>
-                    {renderSectionFilterBar(folder.id, folder.name)}
+                    {renderSectionFilterBar(folder.id, folder.name, filtered.map(item => item.path))}
                     <div className="acc-body">
                       {!folder.exists && (
                         <div className="empty-recent"><span>Folder not found</span></div>
